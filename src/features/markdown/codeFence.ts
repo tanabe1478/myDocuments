@@ -15,6 +15,9 @@ import type { SyntaxNode } from './tableModel';
 /** 構文解析を、文書の最後まで済ませるために待つ上限（ミリ秒）。済まなければ、何もしない（普通の改行になる）。 */
 const PARSE_BUDGET_MS = 25;
 
+/** 行にフェンスの記号があるか（速い見切り。Enter と言語名の補完が、構文木を読む前に使う）。 */
+const FENCE_MARK = /`{3,}|~{3,}/;
+
 /** コードブロックの入れ物として許す節。これ以外の中のコードブロック（HTML ブロックなど）には、何も足さない。 */
 const CONTAINERS = new Set(['Document', 'Blockquote', 'ListItem', 'BulletList', 'OrderedList']);
 
@@ -222,10 +225,16 @@ function planDedupe(state: EditorState, head: number): FencePlan | null {
   return { spec: cursorSpec({ from: line.to, to: next.to, insert }, line.to + insert.length) };
 }
 
-/** Enter の計画。対象でなければ null（普通の Enter に回す）。 */
+/**
+ * Enter の計画。対象でなければ null（普通の Enter に回す）。
+ * 速い見切り: Enter が働くのは、開きか閉じのフェンスの行の末尾だけ。カーソルの行にフェンスの記号（` が 3 つ以上か ~ が 3 つ以上。
+ * 引用とリストの記号があっても行の中にはある）がなければ、構文木に触れずに null を返す。構文木は、文書の最後までの解析を
+ * 最大 PARSE_BUDGET_MS 待つので、普通の段落、リスト、表、引用の Enter にその待ちを乗せない。
+ */
 export function planFenceEnter(state: EditorState): FencePlan | null {
   const head = plainCursor(state);
   if (head === null) return null;
+  if (!FENCE_MARK.test(state.doc.lineAt(head).text)) return null;
   return planCloseFence(state, head) ?? planDedupe(state, head);
 }
 
@@ -270,7 +279,7 @@ export function planFenceExit(state: EditorState): FencePlan | null {
 export function languageRangeAt(state: EditorState, pos: number): { from: number; to: number } | null {
   const line = state.doc.lineAt(pos);
   // 速い見切り: フェンスの記号がない行では、構文木を読まない。
-  if (!/`{3,}|~{3,}/.test(line.text)) return null;
+  if (!FENCE_MARK.test(line.text)) return null;
   const block = fencedBlockAt(state, pos);
   if (!block || block.openLine.number !== line.number || pos < block.markTo) return null;
   const text = state.sliceDoc(block.markTo, line.to);
