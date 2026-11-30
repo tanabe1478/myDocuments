@@ -1,7 +1,10 @@
-import { useCallback, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { basename } from '../document/state';
+import type { DocumentBridge } from '../platform/DocumentBridge';
+import { isDocumentImage } from '../document/documentImagePaths';
+import type { Notice } from '../document/controller';
 import type { ExplorerController, ExplorerState } from '../explorer/controller';
-import { buildTree } from '../explorer/tree';
+import { buildTree, flattenRows } from '../explorer/tree';
 import { FileTree } from './FileTree';
 import type { SidebarMode } from './sidebarLayout';
 import type { MenuTarget, RegisteredMenuItem } from '../plugin-api';
@@ -18,6 +21,9 @@ interface Props {
   /** 開いている文書のパス（ツリー上で強調する）。 */
   currentPath: string | null;
   onOpenFile(path: string): void;
+  onCopyImageMarkdown?(path: string): void;
+  onImageNotice?(notice: Notice): void;
+  documentImages?: DocumentBridge['documentImages'];
   onClose(): void;
   /** 部品（段 2）が、ツリーの右クリックに足した項目。ファイルとフォルダの行のメニューに、本体の項目のあと、区切りを入れて並ぶ。 */
   pluginMenuItems?: readonly RegisteredMenuItem[];
@@ -54,11 +60,35 @@ const areaItems = (canPaste: boolean): readonly MenuItem[] => [...CREATE_ITEMS, 
  * 重ねて表示するとき（狭い窓）は、上部バーの開閉ボタンが隠れるので、中に閉じるボタンを置く。Esc でも閉じる。
  * 見出しの「新しいファイル」「新しいフォルダ」と、ツリーの右クリックメニューから、作成・名前の変更・ゴミ箱への移動ができる。
  */
-export function Sidebar({ open, mode, explorer, explorerState, currentPath, onOpenFile, onClose, pluginMenuItems = [] }: Props) {
+export function Sidebar({ open, mode, explorer, explorerState, currentPath, onOpenFile, onClose, onCopyImageMarkdown, onImageNotice, documentImages, pluginMenuItems = [] }: Props) {
   const { root, dirs, expanded, selected, edit, restoreFailure, cut } = explorerState;
   const nodes = useMemo(() => (root === null ? [] : buildTree(root, dirs, expanded)), [root, dirs, expanded]);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const treeAreaRef = useRef<HTMLDivElement>(null);
+  const folderHeader = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!documentImages || !open || root === null) return;
+    let disposed = false;
+    const subscription = documentImages.onDrop(([id, x, y]) => {
+      if (disposed || explorer.getState().root !== root) return;
+      const hit = document.elementFromPoint(x / window.devicePixelRatio, y / window.devicePixelRatio);
+      if (!hit || (!treeAreaRef.current?.contains(hit) && !folderHeader.current?.contains(hit))) return;
+      const row = hit.closest<HTMLElement>('[data-row-id]');
+      if (row && row.dataset.kind !== 'dir') return;
+      const dest = row?.dataset.rowId ?? root;
+      void documentImages.move(id, dest).then(({ moved, failed }) => {
+        if (explorer.getState().root === root) {
+          if (dest !== root && moved) explorer.expand(dest);
+          void explorer.refresh();
+        }
+        onImageNotice?.({ kind: failed ? 'error' : 'info', message: failed
+          ? `画像を ${moved} 件移動しました。${failed} 件は移動できませんでした（同名ファイル・未対応形式など）。`
+          : `画像を ${moved} 件移動しました。右クリックで画像のMarkdownをコピーできます。` });
+      }, () => onImageNotice?.({ kind: 'error', message: '画像を移動できませんでした。' }));
+    });
+    void subscription.catch(() => undefined);
+    return () => { disposed = true; void subscription.then((off) => off(), () => undefined); };
+  }, [documentImages, explorer, onImageNotice, open, root]);
 
   /** フォーカスがどこにも残っていないとき、ツリーの Tab で入る項目へ戻す（ダイアログを閉じた後など）。 */
   const refocusTree = useCallback(() => {
@@ -133,6 +163,10 @@ export function Sidebar({ open, mode, explorer, explorerState, currentPath, onOp
     setMenu(null);
     if (id === 'new-file') explorer.beginCreate('file');
     else if (id === 'new-folder') explorer.beginCreate('folder');
+    else if (id === 'copy-image-markdown' && path !== null) {
+      menu?.origin?.focus();
+      onCopyImageMarkdown?.(path);
+    }
     else if (id === 'rename' && path !== null) explorer.beginRename(path);
     else if (id === 'cut' && path !== null) {
       explorer.cut(path);
@@ -193,7 +227,7 @@ export function Sidebar({ open, mode, explorer, explorerState, currentPath, onOp
           </div>
         ) : (
           <>
-            <div className="explorer-folder">
+            <div ref={folderHeader} className="explorer-folder">
               <span className="explorer-folder-name" data-testid="folder-name" title={root}>
                 {basename(root)}
               </span>
@@ -243,6 +277,7 @@ export function Sidebar({ open, mode, explorer, explorerState, currentPath, onOp
             >
               <FileTree
                 nodes={nodes}
+                pointerDrag={documentImages !== undefined}
                 currentPath={currentPath}
                 selectedId={selected}
                 edit={edit}
@@ -279,7 +314,11 @@ export function Sidebar({ open, mode, explorer, explorerState, currentPath, onOp
         <TreeContextMenu
           x={menu.x}
           y={menu.y}
-          items={menu.path === null ? areaItems(cut !== null) : itemItems(cut !== null)}
+          items={menu.path === null ? areaItems(cut !== null) : [
+            ...(onCopyImageMarkdown && isDocumentImage(menu.path) && flattenRows(nodes).some((row) => row.id === menu.path && row.kind === 'file')
+              ? [{ id: 'copy-image-markdown' as const, label: '画像のMarkdownをコピー' }] : []),
+            ...itemItems(cut !== null),
+          ]}
           pluginItems={visiblePluginItems.map((i) => ({ id: i.id, label: i.title }))}
           onChoose={choose}
           onChoosePlugin={choosePlugin}

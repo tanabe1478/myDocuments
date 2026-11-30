@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 
 export interface MenuItem {
-  readonly id: 'new-file' | 'new-folder' | 'rename' | 'cut' | 'paste' | 'trash';
+  readonly id: 'new-file' | 'new-folder' | 'rename' | 'cut' | 'paste' | 'trash' | 'copy-image-markdown';
   readonly label: string;
   /** 選べない項目（aria-disabled。フォーカスは受けるが、押しても何も起きない）。 */
   readonly disabled?: boolean;

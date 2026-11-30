@@ -3,6 +3,7 @@ mod clipboard;
 mod documents;
 mod drafts;
 mod entries;
+mod document_images;
 mod error;
 mod external;
 mod folders;
@@ -351,6 +352,16 @@ async fn read_background_image(
     backgrounds::read_from(&image_id, &backgrounds_dir(&app)?)
 }
 
+#[tauri::command]
+async fn preview_document_image(path: String, folders: State<'_, OpenFolders>) -> Result<String, CommandError> {
+    document_images::preview(std::path::Path::new(&path), &folders)
+}
+
+#[tauri::command]
+async fn move_dropped_images(id: u32, destination: String, drops: State<'_, document_images::ImageDrops>, folders: State<'_, OpenFolders>) -> Result<document_images::MoveImages, CommandError> {
+    document_images::move_images(drops.take(id)?, std::path::Path::new(&destination), &folders)
+}
+
 /// 窓は非表示で作り、フロントエンドが最初の描画を終えてから表示する（起動時のちらつき対策）。
 /// この方式は MDE（https://github.com/sevenevesai/MDE、MIT）の src-tauri/src/lib.rs を参考にした。
 /// コードは移植していない。
@@ -386,6 +397,8 @@ macro_rules! app_commands {
             trash_entry,
             move_entry,
             watch_folders,
+            move_dropped_images,
+            preview_document_image,
             open_external_url,
             close_app,
             load_preferences,
@@ -413,6 +426,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
         .manage(KnownPaths::default())
         .manage(OpenFolders::default())
+        .manage(document_images::ImageDrops::default())
         .manage(DocumentWatcher::default())
         .manage(FolderWatcher::default())
         .manage(CloseGuard::default())
@@ -431,6 +445,13 @@ pub fn run() {
     ));
     let app = builder
         .on_window_event(|window, event| {
+            if let WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, position, .. }) = event {
+                if window.label() == "main" && !paths.is_empty() {
+                    let id = window.state::<document_images::ImageDrops>().remember(paths);
+                    // WebView2 reports physical client pixels; React hit-tests in CSS pixels.
+                    let _ = window.emit("document-images-dropped", (id, position.x, position.y));
+                }
+            }
             // 窓の閉じるボタン。UI が準備できているときは止めて、UI に未保存の確認を任せる。
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let guard = window.state::<CloseGuard>();

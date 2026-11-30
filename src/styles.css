@@ -867,6 +867,18 @@ body {
 
 /* ドラッグアンドドロップ。落とせる先は、色だけに頼らず、輪郭の形でも示す（フォルダの行は実線の枠、ルートはツリー全体の破線の枠）。
    引いている行は、薄い色と斜体にする。落とせない先は何も強調しない（ポインタは禁止の形になる）。 */
+.cm-document-image {
+  display: block;
+  color: var(--text-muted, currentColor);
+}
+
+.cm-document-image img {
+  display: block;
+  max-inline-size: 100%;
+  max-block-size: 24rem;
+  object-fit: contain;
+}
+
 .tree-item[data-dragging='true'] > .tree-row {
   color: var(--md-color-disabled);
   font-style: italic;

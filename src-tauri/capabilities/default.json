@@ -29,6 +29,8 @@
     "allow-rename-entry",
     "allow-trash-entry",
     "allow-move-entry",
+    "allow-move-dropped-images",
+    "allow-preview-document-image",
     "allow-watch-folders",
     "allow-open-external-url",
     "allow-close-app",

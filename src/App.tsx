@@ -16,6 +16,8 @@ import { UNTITLED, documentTitle, isDirty } from './document/state';
 import { ExplorerController, type MoveConflictChoice, type MoveConflictInfo, type TrashTarget } from './explorer/controller';
 import type { EditorAdapter } from './editor/EditorAdapter';
 import { createCodeMirrorAdapter } from './editor/codemirror/CodeMirrorAdapter';
+import { documentImagePreview } from './editor/codemirror/documentImagePreview';
+import { imageMarkdown } from './document/documentImagePaths';
 import { applyLogSetting, errorKind, logger, perf } from './logging';
 import { BridgeError, type DocumentBridge, type DraftSummary } from './platform';
 import { createHostServices, createIsolatedServices } from './platform/hostServices';
@@ -201,7 +203,8 @@ export function App({
     const host = hostRef.current;
     if (!host) return;
     // 本体が部品に貸す機能（外部の URL を開く、OS の判定）。部品は bridge を直接使わない。
-    const adapter = createCodeMirrorAdapter(plugins.editorExtensions, createHostServices({ bridge, notify, isMacPlatform }), perf);
+    const adapter = createCodeMirrorAdapter(plugins.editorExtensions, createHostServices({ bridge, notify, isMacPlatform }), perf,
+      bridge.documentImages ? documentImagePreview(() => controller.getState().path, bridge.documentImages.preview) : []);
     adapter.mount(host);
     adapter.focus();
     adapterRef.current = adapter;
@@ -615,6 +618,22 @@ export function App({
         explorer={explorer}
         explorerState={explorerState}
         currentPath={state.path}
+        documentImages={bridge.documentImages}
+        onImageNotice={notify}
+        onCopyImageMarkdown={async (path) => {
+          const active = controller.getState().path;
+          const markup = active === null ? null : imageMarkdown(path, active);
+          if (!markup) {
+            notify({ kind: 'info', message: '画像のMarkdownをコピーするには、同じドライブに文書を保存して開いてください。' });
+            return;
+          }
+          try {
+            await bridge.writeClipboardText(markup);
+            notify({ kind: 'info', message: '画像のMarkdownをコピーしました。本文に貼り付けられます。' });
+          } catch (e) {
+            notify({ kind: 'error', message: describeError(e) });
+          }
+        }}
         onOpenFile={(path) => void openFromExplorer(path)}
         onClose={closeSidebar}
         pluginMenuItems={pluginMenuItems}

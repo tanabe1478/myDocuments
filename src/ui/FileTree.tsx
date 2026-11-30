@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type PointerEvent } from 'react';
 import type { InlineEdit } from '../explorer/controller';
 import { isSameOrInside } from '../explorer/names';
 import { TREE_KEYS, flattenRows, navigate, type TreeAction, type TreeKey, type TreeNode, type TreeRow } from '../explorer/tree';
@@ -29,6 +29,8 @@ interface Props {
   onEditChange(): void;
   /** 切り取りの印が付いている項目。 */
   cutId: string | null;
+  /** Native file drops own the WebView's OS drag target; use pointer events for moves within the tree. */
+  pointerDrag?: boolean;
   /** 行（null は空いている所）の、落とす・貼り付ける先のフォルダ。なければ null。 */
   dropDirFor(rowId: string | null): string | null;
   /** ドラッグ中の項目 path を、行（null は空いている所）に落とせるか。 */
@@ -76,6 +78,7 @@ export function FileTree({
   onEditBlur,
   onEditChange,
   cutId,
+  pointerDrag = false,
   dropDirFor,
   canDrop,
   onMove,
@@ -113,7 +116,7 @@ export function FileTree({
 
   // ---- ドラッグアンドドロップ（ツリーの中の項目を、別のフォルダへ） ----
   // ドラッグ中の項目は、ツリーの中の状態（ここ）で持つ。dataTransfer には、パスも名前も入れない（外へ漏れても困らない印だけ）。
-  // 外（Finder など）から落とされたものは受け付けない（この状態がないドラッグは、すべて dropEffect none）。
+  // OS からのファイルはネイティブイベントで別に扱う。
   const [dragging, setDragging] = useState<string | null>(null);
   const draggingRef = useRef<string | null>(null);
   /** 落とせる先のフォルダ。ルートなら rootPath。落とせない（または何も指していない）なら null。 */
@@ -122,12 +125,14 @@ export function FileTree({
   const scrollSpeed = useRef(0);
   const scrollTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const treeEl = useRef<HTMLUListElement>(null);
+  const pointer = useRef<{ id: number; path: string; x: number; y: number } | null>(null);
 
   const clearHover = () => {
     if (hover.current) clearTimeout(hover.current.timer);
     hover.current = null;
   };
   const stopDrag = () => {
+    pointer.current = null;
     draggingRef.current = null;
     setDragging(null);
     setDropDir(null);
@@ -158,13 +163,17 @@ export function FileTree({
       e.preventDefault();
       return;
     }
-    draggingRef.current = row.id;
-    setDragging(row.id);
+    beginDrag(row.id);
     e.dataTransfer.setData(DRAG_TYPE, 'move');
     e.dataTransfer.effectAllowed = 'move';
     // 展開したフォルダを引くとき、中身ごとの画像にならないよう、行だけを見せる。
     const rowEl = e.currentTarget.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(row.id)}"] > .tree-row`);
     if (rowEl) e.dataTransfer.setDragImage(rowEl, 12, 12);
+  };
+
+  const beginDrag = (id: string) => {
+    draggingRef.current = id;
+    setDragging(id);
     // 上下の端に近づいたときのスクロール。動きは位置で決まり、ポインタが止まっても続く。
     scrollTimer.current = setInterval(() => {
       const area = treeEl.current?.parentElement;
@@ -181,10 +190,14 @@ export function FileTree({
     }
     const id = rowIdAt(e.target);
     const allowed = canDrop(path, id);
-    const dest = allowed ? dropDirFor(id) : null;
-    setDropDir((current) => (current === dest ? current : dest));
     e.dataTransfer.dropEffect = allowed ? 'move' : 'none';
     if (allowed) e.preventDefault();
+    updateDrag(path, id, e.clientY);
+  };
+
+  const updateDrag = (path: string, id: string | null, y: number) => {
+    const dest = canDrop(path, id) ? dropDirFor(id) : null;
+    setDropDir((current) => (current === dest ? current : dest));
 
     // 閉じたフォルダの上で止まると開く（動かした項目自身と、その中のフォルダは開かない）。
     const row = id === null ? undefined : rows.find((r) => r.id === id);
@@ -205,8 +218,8 @@ export function FileTree({
     const area = treeEl.current?.parentElement;
     if (area) {
       const rect = area.getBoundingClientRect();
-      const fromTop = e.clientY - rect.top;
-      const fromBottom = rect.bottom - e.clientY;
+      const fromTop = y - rect.top;
+      const fromBottom = rect.bottom - y;
       scrollSpeed.current =
         fromTop < SCROLL_EDGE_PX
           ? -Math.ceil(((SCROLL_EDGE_PX - Math.max(fromTop, 0)) / SCROLL_EDGE_PX) * SCROLL_MAX_SPEED)
@@ -398,7 +411,7 @@ export function FileTree({
         aria-expanded={row.expandable ? row.expanded : undefined}
         aria-disabled={disabled ? true : undefined}
         aria-current={current ? 'true' : undefined}
-        draggable={row.entry !== undefined && !renaming}
+        draggable={!pointerDrag && row.entry !== undefined && !renaming}
         data-cut={cut ? 'true' : undefined}
         data-dragging={row.id === dragging ? 'true' : undefined}
         data-drop-target={dropTarget ? 'true' : undefined}
@@ -455,6 +468,34 @@ export function FileTree({
       onDragLeave={onDragLeave}
       onDrop={onDrop}
       onDragEnd={stopDrag}
+      onPointerDown={pointerDrag ? (e: PointerEvent<HTMLUListElement>) => {
+        if (e.pointerType !== 'mouse' || e.button !== 0 || edit !== null) return;
+        const row = rows.find((r) => r.id === rowIdAt(e.target));
+        if (row?.entry) pointer.current = { id: e.pointerId, path: row.id, x: e.clientX, y: e.clientY };
+      } : undefined}
+      onPointerMove={pointerDrag ? (e) => {
+        const p = pointer.current;
+        if (!p || p.id !== e.pointerId) return;
+        if (!(e.buttons & 1)) { stopDrag(); return; }
+        if (draggingRef.current === null) {
+          if (Math.hypot(e.clientX - p.x, e.clientY - p.y) < 5) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          beginDrag(p.path);
+        }
+        const hit = document.elementFromPoint(e.clientX, e.clientY);
+        if (hit && e.currentTarget.parentElement?.contains(hit)) updateDrag(p.path, rowIdAt(hit), e.clientY);
+        else { setDropDir(null); clearHover(); scrollSpeed.current = 0; }
+      } : undefined}
+      onPointerUp={pointerDrag ? (e) => {
+        const path = draggingRef.current;
+        if (!pointer.current || pointer.current.id !== e.pointerId) return;
+        stopDrag();
+        if (!path) return;
+        const hit = document.elementFromPoint(e.clientX, e.clientY);
+        if (hit && e.currentTarget.parentElement?.contains(hit) && canDrop(path, rowIdAt(hit))) onMove(path, rowIdAt(hit));
+      } : undefined}
+      onLostPointerCapture={pointerDrag ? stopDrag : undefined}
+      onPointerCancel={pointerDrag ? stopDrag : undefined}
       // フォーカスのある項目が、選択（作成先、F2、Delete の対象）。
       onFocus={(e) => {
         const id = e.target instanceof HTMLElement ? e.target.dataset.rowId : undefined;

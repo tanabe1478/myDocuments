@@ -21,6 +21,8 @@ fn main() {
         "trash_entry",
         "move_entry",
         "watch_folders",
+        "move_dropped_images",
+        "preview_document_image",
         "open_external_url",
         "close_app",
         "load_preferences",

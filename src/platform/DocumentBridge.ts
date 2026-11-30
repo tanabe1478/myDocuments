@@ -184,6 +184,12 @@ export interface DocumentBridge {
    * 移した項目が開いた文書（またはそれを含むフォルダ）なら、新しいパスも保存・監視できるようになる。
    */
   moveEntry(path: string, destDir: string, conflict: MoveConflict): Promise<string>;
+  /** Native image operations are not exposed to plugins or the browser-only editor. */
+  readonly documentImages?: {
+    onDrop(cb: (drop: [id: number, x: number, y: number]) => void): Promise<() => void>;
+    move(id: number, destination: string): Promise<{ moved: number; failed: number }>;
+    preview(path: string): Promise<string>;
+  };
   /**
    * 見せているフォルダ（ルートと展開中のフォルダ。開いたフォルダの配下）の監視を、渡したものに切り替える（空なら止める）。
    * それぞれの直下の項目の増減・名前の変更を、onFolderChanged で知らせる（深いフォルダは、渡したときだけ）。
