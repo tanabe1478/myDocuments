@@ -31,6 +31,7 @@
     "allow-move-entry",
     "allow-move-dropped-images",
     "allow-preview-document-image",
+    "allow-run-hook-script",
     "allow-watch-folders",
     "allow-open-external-url",
     "allow-close-app",

@@ -92,12 +92,47 @@ impl ImageDrops {
 pub struct MoveImages {
     pub moved: usize,
     pub failed: usize,
+    pub files: Vec<String>,
+}
+
+#[derive(Default, serde::Deserialize)]
+pub struct ImageDestination {
+    subfolder: Option<String>,
+    stem: Option<String>,
+    numbering: Option<Numbering>,
+}
+
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Numbering {
+    Dash,
+}
+
+fn next_dash_sequence(dir: &Path, stem: &str) -> io::Result<u32> {
+    // Count across supported image extensions; do not fill gaps left by deleted figures.
+    let prefix = format!("{stem}-").to_lowercase();
+    let mut max = 0u32;
+    for entry in fs::read_dir(dir)? {
+        let path = entry?.path();
+        if mime(&path).is_none() {
+            continue;
+        }
+        if let Some(number) = path.file_stem().and_then(|s| s.to_str()).and_then(|s| {
+            s.to_lowercase()
+                .strip_prefix(&prefix)
+                .and_then(|suffix| suffix.parse::<u32>().ok())
+        }) {
+            max = max.max(number);
+        }
+    }
+    Ok(max.saturating_add(1))
 }
 
 pub fn move_images(
     paths: Vec<PathBuf>,
     destination: &Path,
     folders: &OpenFolders,
+    options: ImageDestination,
 ) -> Result<MoveImages, CommandError> {
     if !destination.is_absolute() {
         return Err(error(
@@ -112,21 +147,84 @@ pub fn move_images(
             "destination is not in an opened folder",
         ));
     }
+    for name in [&options.subfolder, &options.stem].into_iter().flatten() {
+        crate::entries::validate_name(name)?;
+        if name.len() > 192 {
+            return Err(error(ErrorKind::InvalidInput, "image name is too long"));
+        }
+    }
+    if !paths.iter().any(|path| {
+        path.is_absolute()
+            && mime(path).is_some()
+            && fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_file())
+    }) {
+        return Ok(MoveImages {
+            moved: 0,
+            failed: paths.len(),
+            files: Vec::new(),
+        });
+    }
+    let mut display_destination = destination.to_path_buf();
+    let dest = if let Some(subfolder) = options.subfolder {
+        let target = dest.join(&subfolder);
+        match fs::create_dir(&target) {
+            Ok(()) => {}
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(err) => return Err(err.into()),
+        }
+        let canonical = fs::canonicalize(&target)?;
+        if !fs::symlink_metadata(&target)?.file_type().is_dir()
+            || canonical.parent() != Some(dest.as_path())
+        {
+            return Err(error(
+                ErrorKind::NotAllowed,
+                "image subfolder must be a direct, real child directory",
+            ));
+        }
+        display_destination.push(subfolder);
+        canonical
+    } else {
+        dest
+    };
     let mut result = MoveImages {
         moved: 0,
         failed: 0,
+        files: Vec::new(),
+    };
+    let mut sequence = match (options.numbering, options.stem.as_deref()) {
+        (Some(Numbering::Dash), Some(stem)) => next_dash_sequence(&dest, stem)?,
+        _ => 1,
     };
     for path in paths {
-        if move_image(&path, &dest).is_ok() {
-            result.moved += 1;
-        } else {
-            result.failed += 1;
+        match move_image(
+            &path,
+            &dest,
+            options.stem.as_deref(),
+            options.numbering,
+            &mut sequence,
+        ) {
+            Ok(name) => {
+                result.moved += 1;
+                result.files.push(
+                    display_destination
+                        .join(name)
+                        .to_string_lossy()
+                        .into_owned(),
+                );
+            }
+            Err(_) => result.failed += 1,
         }
     }
     Ok(result)
 }
 
-fn move_image(source: &Path, dest: &Path) -> io::Result<()> {
+fn move_image(
+    source: &Path,
+    dest: &Path,
+    stem: Option<&str>,
+    numbering: Option<Numbering>,
+    sequence: &mut u32,
+) -> io::Result<std::ffi::OsString> {
     if !source.is_absolute()
         || mime(source).is_none()
         || !fs::symlink_metadata(source)?.file_type().is_file()
@@ -137,16 +235,46 @@ fn move_image(source: &Path, dest: &Path) -> io::Result<()> {
         ));
     }
     let source = fs::canonicalize(source)?;
-    let target = dest.join(source.file_name().ok_or(io::ErrorKind::InvalidInput)?);
-    if source == target {
-        return Ok(());
-    }
+    let original = source.file_name().ok_or(io::ErrorKind::InvalidInput)?;
     let mut input = fs::File::open(&source)?;
-    // create_new never overwrites an existing file, including on case-insensitive filesystems.
-    let mut output = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&target)?;
+    let (name, target, mut output) = loop {
+        let name = if let Some(stem) = stem {
+            if *sequence > 10_000 {
+                return Err(io::ErrorKind::AlreadyExists.into());
+            }
+            let extension = source
+                .extension()
+                .and_then(|e| e.to_str())
+                .ok_or(io::ErrorKind::InvalidInput)?;
+            let name = match numbering {
+                Some(Numbering::Dash) => format!("{stem}-{}.{extension}", *sequence),
+                None => format!("{stem}_{:03}.{extension}", *sequence),
+            };
+            *sequence += 1;
+            std::ffi::OsString::from(name)
+        } else {
+            original.to_owned()
+        };
+        let target = dest.join(&name);
+        if source == target {
+            return Ok(name);
+        }
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&target)
+        {
+            Ok(output) => break (name, target, output),
+            Err(err)
+                if stem.is_some()
+                    && (err.kind() == io::ErrorKind::AlreadyExists
+                        || fs::symlink_metadata(&target).is_ok()) =>
+            {
+                continue
+            }
+            Err(err) => return Err(err),
+        }
+    };
     let copied = io::copy(&mut input, &mut output).and_then(|_| output.sync_all());
     drop(output);
     drop(input);
@@ -155,7 +283,8 @@ fn move_image(source: &Path, dest: &Path) -> io::Result<()> {
         return Err(err);
     }
     // If removing the source fails, keep the complete destination copy and report a failure.
-    fs::remove_file(source)
+    fs::remove_file(source)?;
+    Ok(name)
 }
 
 #[cfg(test)]
@@ -190,8 +319,8 @@ mod tests {
         assert!(drops.take(id + 1).is_err());
         let paths = drops.take(id).unwrap();
         assert!(drops.take(id).is_err());
-        assert!(move_images(paths.clone(), &base, &folders).is_err());
-        let result = move_images(paths, &dest, &folders).unwrap();
+        assert!(move_images(paths.clone(), &base, &folders, ImageDestination::default()).is_err());
+        let result = move_images(paths, &dest, &folders, ImageDestination::default()).unwrap();
         assert_eq!((result.moved, result.failed), (1, 2));
         assert!(!base.join("photo.png").exists());
         assert_eq!(fs::read(dest.join("same.png")).unwrap(), b"destination");
@@ -201,6 +330,60 @@ mod tests {
             preview(&dest.join("photo.png"), &folders).unwrap(),
             "data:image/png;base64,aW1hZ2U="
         );
+        let sub = dest.join("images");
+        fs::create_dir(&sub).unwrap();
+        fs::write(sub.join("note_001.png"), b"existing").unwrap();
+        let second = base.join("second.png");
+        fs::write(&second, b"second").unwrap();
+        assert!(move_images(
+            vec![second.clone()],
+            &dest,
+            &folders,
+            ImageDestination {
+                subfolder: Some("../outside".into()),
+                stem: Some("note".into()),
+                numbering: None,
+            }
+        )
+        .is_err());
+        assert!(second.exists());
+        let result = move_images(
+            vec![second.clone()],
+            &dest,
+            &folders,
+            ImageDestination {
+                subfolder: Some("images".into()),
+                stem: Some("note".into()),
+                numbering: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            result.files,
+            vec![sub.join("note_002.png").to_string_lossy().into_owned()]
+        );
+        assert_eq!(fs::read(sub.join("note_001.png")).unwrap(), b"existing");
+        assert_eq!(fs::read(sub.join("note_002.png")).unwrap(), b"second");
+        assert!(!second.exists());
+        fs::write(sub.join("diagram2-5.png"), b"old").unwrap();
+        fs::write(&second, b"new").unwrap();
+        let third = base.join("third.jpg");
+        fs::write(&third, b"next").unwrap();
+        let numbered = move_images(
+            vec![second, third],
+            &sub,
+            &folders,
+            ImageDestination {
+                subfolder: None,
+                stem: Some("diagram2".into()),
+                numbering: Some(Numbering::Dash),
+            },
+        )
+        .unwrap();
+        assert_eq!((numbered.moved, numbered.failed), (2, 0));
+        assert_eq!(fs::read(sub.join("diagram2-5.png")).unwrap(), b"old");
+        assert_eq!(fs::read(sub.join("diagram2-6.png")).unwrap(), b"new");
+        assert_eq!(fs::read(sub.join("diagram2-7.jpg")).unwrap(), b"next");
         fs::remove_dir_all(base).unwrap();
     }
 }

@@ -117,9 +117,10 @@ export function createTauriBridge(): DocumentBridge {
     renameEntry: (path: string, newName: string) => call<string>('rename_entry', { path, newName }),
     trashEntry: (path: string) => call<void>('trash_entry', { path }),
     moveEntry: (path: string, destDir: string, conflict: MoveConflict) => call<string>('move_entry', { path, destDir, conflict }),
+    runHookScript: (source, payload) => call('run_hook_script', { source, payload }),
     documentImages: {
       onDrop: (cb) => listen<[number, number, number]>('document-images-dropped', ({ payload }) => cb(payload)),
-      move: (id, destination) => call('move_dropped_images', { id, destination }),
+      move: (id, destination, options) => call('move_dropped_images', { id, destination, options }),
       preview: (path) => call('preview_document_image', { path }),
     },
     watchFolders: (paths) => call<void>('watch_folders', { paths: [...paths] }),

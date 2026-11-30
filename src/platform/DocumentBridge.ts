@@ -185,9 +185,10 @@ export interface DocumentBridge {
    */
   moveEntry(path: string, destDir: string, conflict: MoveConflict): Promise<string>;
   /** Native image operations are not exposed to plugins or the browser-only editor. */
+  readonly runHookScript?: (source: string, payload: object) => Promise<unknown>;
   readonly documentImages?: {
     onDrop(cb: (drop: [id: number, x: number, y: number]) => void): Promise<() => void>;
-    move(id: number, destination: string): Promise<{ moved: number; failed: number }>;
+    move(id: number, destination: string, options?: { subfolder?: string; stem?: string; numbering?: 'dash' }): Promise<{ moved: number; failed: number; files: string[] }>;
     preview(path: string): Promise<string>;
   };
   /**

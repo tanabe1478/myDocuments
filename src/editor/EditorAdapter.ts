@@ -41,6 +41,8 @@ export interface EditorAdapter {
   isComposing(): boolean;
   /** 今の選択。 */
   getSelection(): EditorSelection;
+  positionAtPoint?(x: number, y: number): number | null;
+  insertAt?(position: number, text: string): boolean;
   /** 部品が登録した設定の値。 */
   setPluginSetting(key: string, value: unknown): void;
   /** 本文の表示の種類。.txt と .text は plain（Markdown の装飾を付けない）。 */

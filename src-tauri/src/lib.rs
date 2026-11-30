@@ -4,6 +4,7 @@ mod documents;
 mod drafts;
 mod entries;
 mod document_images;
+mod hook_scripts;
 mod error;
 mod external;
 mod folders;
@@ -358,8 +359,21 @@ async fn preview_document_image(path: String, folders: State<'_, OpenFolders>) -
 }
 
 #[tauri::command]
-async fn move_dropped_images(id: u32, destination: String, drops: State<'_, document_images::ImageDrops>, folders: State<'_, OpenFolders>) -> Result<document_images::MoveImages, CommandError> {
-    document_images::move_images(drops.take(id)?, std::path::Path::new(&destination), &folders)
+async fn run_hook_script(source: String, payload: serde_json::Value) -> Result<serde_json::Value, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || hook_scripts::evaluate(&source, payload))
+        .await
+        .map_err(|_| CommandError::new(ErrorKind::Io, "hook runner failed"))?
+}
+
+#[tauri::command]
+async fn move_dropped_images(
+    id: u32,
+    destination: String,
+    options: Option<document_images::ImageDestination>,
+    drops: State<'_, document_images::ImageDrops>,
+    folders: State<'_, OpenFolders>,
+) -> Result<document_images::MoveImages, CommandError> {
+    document_images::move_images(drops.take(id)?, std::path::Path::new(&destination), &folders, options.unwrap_or_default())
 }
 
 /// 窓は非表示で作り、フロントエンドが最初の描画を終えてから表示する（起動時のちらつき対策）。
@@ -399,6 +413,7 @@ macro_rules! app_commands {
             watch_folders,
             move_dropped_images,
             preview_document_image,
+            run_hook_script,
             open_external_url,
             close_app,
             load_preferences,

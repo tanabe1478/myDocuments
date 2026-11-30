@@ -18,6 +18,9 @@ import type { EditorAdapter } from './editor/EditorAdapter';
 import { createCodeMirrorAdapter } from './editor/codemirror/CodeMirrorAdapter';
 import { documentImagePreview } from './editor/codemirror/documentImagePreview';
 import { imageMarkdown } from './document/documentImagePaths';
+import { createImageDropHooks } from './document/imageDropHooks';
+import { HOOK_STORAGE_KEY, parseHookScripts, readImageDropPlan, type HookEvent, type HookScript } from './document/registeredHookScripts';
+import { useImageDrops } from './ui/useImageDrops';
 import { applyLogSetting, errorKind, logger, perf } from './logging';
 import { BridgeError, type DocumentBridge, type DraftSummary } from './platform';
 import { createHostServices, createIsolatedServices } from './platform/hostServices';
@@ -176,6 +179,39 @@ export function App({
     [bridge, notify, controller, openFromExplorer],
   );
   const explorerState = useSyncExternalStore(explorer.subscribe, explorer.getState);
+  const imageDropHooks = useMemo(createImageDropHooks, []);
+  const [hookScripts, setHookScripts] = useState(() => {
+    try { return parseHookScripts(localStorage.getItem(HOOK_STORAGE_KEY)); } catch { return {}; }
+  });
+  const runHookScript = bridge.runHookScript;
+  useEffect(() => {
+    if (!runHookScript) return;
+    const script = hookScripts.beforeImageDrop;
+    if (!script) return;
+    return imageDropHooks.registerBeforeImageDrop(async (context) => {
+      try { return readImageDropPlan(await runHookScript(script.source, context)); }
+      catch { notify({ kind: 'error', message: '画像の移動前フックを実行できなかったため、既定の動作に戻しました。' }); return undefined; }
+    });
+  }, [hookScripts.beforeImageDrop, imageDropHooks, notify, runHookScript]);
+  useEffect(() => {
+    const script = hookScripts.onDidImportImages;
+    if (!runHookScript || !script) return;
+    let active = true;
+    const off = imageDropHooks.onDidImportImages((event) => {
+      void runHookScript(script.source, event).then((result) => {
+        if (!active) return;
+        const message = (result as { message?: unknown } | null)?.message;
+        if (typeof message === 'string' && message.trim()) notify({ kind: 'info', message: message.slice(0, 240) });
+      }, () => { if (active) notify({ kind: 'error', message: '画像の取り込み後のスクリプトを実行できませんでした。' }); });
+    });
+    return () => { active = false; off(); };
+  }, [hookScripts.onDidImportImages, imageDropHooks, notify, runHookScript]);
+  useImageDrops({ images: bridge.documentImages, editorHost: hostRef, adapter: adapterRef, controller, explorer, hooks: imageDropHooks, notify });
+  const changeHookScript = (event: HookEvent, script: HookScript | undefined) => {
+    const next = { ...hookScripts, [event]: script };
+    try { localStorage.setItem(HOOK_STORAGE_KEY, JSON.stringify(next)); setHookScripts(next); }
+    catch { notify({ kind: 'error', message: 'スクリプトの登録情報を保存できませんでした。' }); }
+  };
   const permissionState = useSyncExternalStore(permissions.subscribe, permissions.getState);
   /** 部品（段 2）が足した、ツリーの右クリックの項目。部品が登録・停止するたびに変わる。 */
   const pluginMenuItems = useSyncExternalStore(plugins.subscribe, () => plugins.menuItems);
@@ -619,7 +655,6 @@ export function App({
         explorerState={explorerState}
         currentPath={state.path}
         documentImages={bridge.documentImages}
-        onImageNotice={notify}
         onCopyImageMarkdown={async (path) => {
           const active = controller.getState().path;
           const markup = active === null ? null : imageMarkdown(path, active);
@@ -723,6 +758,7 @@ export function App({
           lineChars={lineChars}
           imageStatus={image.status}
           settingsItems={plugins.settingsItems}
+          hookScripts={bridge.documentImages && runHookScript ? { scripts: hookScripts, onChange: changeHookScript } : undefined}
           onChange={updatePrefs}
           onPickImage={() => void pickImage()}
           onClose={closeSettings}

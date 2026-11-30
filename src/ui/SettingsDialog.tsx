@@ -4,11 +4,13 @@ import { DiagnosticsSettings } from './DiagnosticsSettings';
 import { EditingSettings } from './EditingSettings';
 import { PluginPermissionsSettings, type PluginPermissionsSettingsProps } from './PluginPermissionsSettings';
 import { SoundSettings } from './SoundSettings';
+import { HookScriptsSettings, type HookScriptsSettingsProps } from './HookScriptsSettings';
 
 export interface SettingsDialogProps extends AppearanceSettingsProps {
   onClose(): void;
   /** 「部品の権限」の節（段 2 の部品の、利用者が決めた権限）。渡さなければ、節を出さない。 */
   pluginPermissions?: PluginPermissionsSettingsProps;
+  hookScripts?: HookScriptsSettingsProps;
 }
 
 /** 開いたときにフォーカスする、最初の設定項目（閉じるボタンではなく）。 */
@@ -33,7 +35,7 @@ function tabStops(root: HTMLElement): HTMLElement[] {
  * 開いたら最初の設定項目にフォーカスし、Tab は中で循環し、Esc・閉じるボタン・幕のクリックで閉じる。
  * フォーカスの戻り先は App が管理する。高さが窓に収まらないときは、本文（設定項目）の部分がスクロールする。
  */
-export function SettingsDialog({ onClose, pluginPermissions, ...appearance }: SettingsDialogProps) {
+export function SettingsDialog({ onClose, pluginPermissions, hookScripts, ...appearance }: SettingsDialogProps) {
   const rootRef = useRef<HTMLElement>(null);
   const titleId = useId();
   // 幕のクリックで閉じるのは、押したのも幕のときだけ（スライダーをドラッグして外で離しても閉じない）。
@@ -102,6 +104,7 @@ export function SettingsDialog({ onClose, pluginPermissions, ...appearance }: Se
           <AppearanceSettings {...appearance} />
           <EditingSettings prefs={appearance.prefs} onChange={appearance.onChange} settingsItems={appearance.settingsItems} />
           <SoundSettings prefs={appearance.prefs} onChange={appearance.onChange} settingsItems={appearance.settingsItems} />
+          {hookScripts && <HookScriptsSettings {...hookScripts} />}
           {pluginPermissions && <PluginPermissionsSettings {...pluginPermissions} />}
           <DiagnosticsSettings prefs={appearance.prefs} onChange={appearance.onChange} />
         </div>

@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useCallback, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { basename } from '../document/state';
 import type { DocumentBridge } from '../platform/DocumentBridge';
 import { isDocumentImage } from '../document/documentImagePaths';
-import type { Notice } from '../document/controller';
 import type { ExplorerController, ExplorerState } from '../explorer/controller';
 import { buildTree, flattenRows } from '../explorer/tree';
 import { FileTree } from './FileTree';
@@ -22,7 +21,6 @@ interface Props {
   currentPath: string | null;
   onOpenFile(path: string): void;
   onCopyImageMarkdown?(path: string): void;
-  onImageNotice?(notice: Notice): void;
   documentImages?: DocumentBridge['documentImages'];
   onClose(): void;
   /** 部品（段 2）が、ツリーの右クリックに足した項目。ファイルとフォルダの行のメニューに、本体の項目のあと、区切りを入れて並ぶ。 */
@@ -60,35 +58,11 @@ const areaItems = (canPaste: boolean): readonly MenuItem[] => [...CREATE_ITEMS, 
  * 重ねて表示するとき（狭い窓）は、上部バーの開閉ボタンが隠れるので、中に閉じるボタンを置く。Esc でも閉じる。
  * 見出しの「新しいファイル」「新しいフォルダ」と、ツリーの右クリックメニューから、作成・名前の変更・ゴミ箱への移動ができる。
  */
-export function Sidebar({ open, mode, explorer, explorerState, currentPath, onOpenFile, onClose, onCopyImageMarkdown, onImageNotice, documentImages, pluginMenuItems = [] }: Props) {
+export function Sidebar({ open, mode, explorer, explorerState, currentPath, onOpenFile, onClose, onCopyImageMarkdown, documentImages, pluginMenuItems = [] }: Props) {
   const { root, dirs, expanded, selected, edit, restoreFailure, cut } = explorerState;
   const nodes = useMemo(() => (root === null ? [] : buildTree(root, dirs, expanded)), [root, dirs, expanded]);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const treeAreaRef = useRef<HTMLDivElement>(null);
-  const folderHeader = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!documentImages || !open || root === null) return;
-    let disposed = false;
-    const subscription = documentImages.onDrop(([id, x, y]) => {
-      if (disposed || explorer.getState().root !== root) return;
-      const hit = document.elementFromPoint(x / window.devicePixelRatio, y / window.devicePixelRatio);
-      if (!hit || (!treeAreaRef.current?.contains(hit) && !folderHeader.current?.contains(hit))) return;
-      const row = hit.closest<HTMLElement>('[data-row-id]');
-      if (row && row.dataset.kind !== 'dir') return;
-      const dest = row?.dataset.rowId ?? root;
-      void documentImages.move(id, dest).then(({ moved, failed }) => {
-        if (explorer.getState().root === root) {
-          if (dest !== root && moved) explorer.expand(dest);
-          void explorer.refresh();
-        }
-        onImageNotice?.({ kind: failed ? 'error' : 'info', message: failed
-          ? `画像を ${moved} 件移動しました。${failed} 件は移動できませんでした（同名ファイル・未対応形式など）。`
-          : `画像を ${moved} 件移動しました。右クリックで画像のMarkdownをコピーできます。` });
-      }, () => onImageNotice?.({ kind: 'error', message: '画像を移動できませんでした。' }));
-    });
-    void subscription.catch(() => undefined);
-    return () => { disposed = true; void subscription.then((off) => off(), () => undefined); };
-  }, [documentImages, explorer, onImageNotice, open, root]);
 
   /** フォーカスがどこにも残っていないとき、ツリーの Tab で入る項目へ戻す（ダイアログを閉じた後など）。 */
   const refocusTree = useCallback(() => {
@@ -227,7 +201,7 @@ export function Sidebar({ open, mode, explorer, explorerState, currentPath, onOp
           </div>
         ) : (
           <>
-            <div ref={folderHeader} className="explorer-folder">
+            <div className="explorer-folder" data-image-drop-area>
               <span className="explorer-folder-name" data-testid="folder-name" title={root}>
                 {basename(root)}
               </span>
@@ -269,6 +243,7 @@ export function Sidebar({ open, mode, explorer, explorerState, currentPath, onOp
               ref={treeAreaRef}
               className="explorer-tree"
               data-testid="explorer-tree-area"
+              data-image-drop-area
               onContextMenu={onTreeContextMenu}
               onClick={(e) => {
                 // 空き領域を押すと、選択を外す（作成先がルートになる）。

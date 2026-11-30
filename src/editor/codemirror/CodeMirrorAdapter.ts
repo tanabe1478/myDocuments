@@ -138,6 +138,18 @@ export class CodeMirrorAdapter implements EditorAdapter {
     return this.view?.compositionStarted === true;
   }
 
+  positionAtPoint(x: number, y: number): number | null {
+    return this.view?.posAtCoords({ x, y }, false) ?? null;
+  }
+
+  insertAt(position: number, text: string): boolean {
+    const view = this.view;
+    if (!view || view.compositionStarted || view.state.readOnly || position < 0 || position > view.state.doc.length) return false;
+    view.dispatch({ changes: { from: position, insert: text }, selection: { anchor: position + text.length }, userEvent: 'input.drop', scrollIntoView: true });
+    view.focus();
+    return true;
+  }
+
   getSelection(): EditorSelection {
     const main = this.view?.state.selection.main;
     return main ? { anchor: main.anchor, head: main.head } : { anchor: 0, head: 0 };
