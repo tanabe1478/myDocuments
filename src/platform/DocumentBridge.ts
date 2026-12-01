@@ -1,6 +1,6 @@
 import type { DocumentFormat } from '../document/format';
 import type { LogEntry } from '../logging/types';
-import type { PluginPermissionsFile } from '../plugin-api';
+import type { NativeSound, PluginPermissionsFile } from '../plugin-api';
 import type { Preferences } from '../preferences/preferences';
 
 export interface OpenedDocument {
@@ -238,6 +238,11 @@ export interface DocumentBridge {
    * 1 回に 100 件まで。形の合わない項目は、ネイティブ側が捨てる。書けなくても、失敗にしない。
    */
   appendLog(entries: readonly LogEntry[]): Promise<void>;
+  /**
+   * ネイティブの音（ADR-008）。本体の Rust が、OS の音の仕組みで鳴らす。Tauri の窓だけにあり、メモリ実装（e2e）にはない。
+   * 部品には、HostServices の nativeSound として貸す（部品は bridge を直接使わない）。
+   */
+  readonly nativeSound?: NativeSound;
   /** 全画面を切り替え、切替後の状態（true なら全画面）を返す。 */
   toggleFullscreen(): Promise<boolean>;
   /** 最初の描画が済んだことをネイティブ側へ知らせる（窓の表示）。 */

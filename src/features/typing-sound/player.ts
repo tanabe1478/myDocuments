@@ -182,13 +182,13 @@ export class SoundHttpError extends Error {
   }
 }
 
-async function defaultFetchBytes(url: string): Promise<ArrayBuffer> {
+export async function defaultFetchBytes(url: string): Promise<ArrayBuffer> {
   const res = await fetch(url);
   if (!res.ok) throw new SoundHttpError(res.status);
   return res.arrayBuffer();
 }
 
-const errorName = (e: unknown): string => (e instanceof Error ? e.name : typeof e === 'object' && e !== null ? 'object' : typeof e);
+export const errorName = (e: unknown): string => (e instanceof Error ? e.name : typeof e === 'object' && e !== null ? 'object' : typeof e);
 const finiteOrNull = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null);
 /** 秒の値を ms にして、小数 1 桁に丸める（有限でなければ null）。 */
 const finiteMs = (seconds: unknown): number | null => (typeof seconds === 'number' && Number.isFinite(seconds) ? Math.round(seconds * 10000) / 10 : null);

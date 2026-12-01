@@ -43,6 +43,9 @@
     "allow-load-plugin-permissions",
     "allow-save-plugin-permissions",
     "allow-set-logging",
-    "allow-append-log"
+    "allow-append-log",
+    "allow-typing-sound-load",
+    "allow-typing-sound-key",
+    "allow-typing-sound-release"
   ]
 }

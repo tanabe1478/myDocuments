@@ -125,6 +125,25 @@ MIT、BSD-2/3-Clause、ISC、Apache-2.0、Unicode-3.0（`icu_*` など）は、�
 - 言語のパッケージは、使うときに別ファイルとして読み込まれる（`dist/assets/` に言語ごとのファイルが増える。量は ADR-004 追補（コードブロック））。配布物に入る依存になるので、リリース前の THIRD-PARTY-NOTICES（上の「帰属表示が必要な寛容系」）の対象に含める。
 - この表は、この変更の時点の記録で、Phase 0 の自動集計（`phase0/results/licenses.json`、`scripts/audit-licenses.mjs`）には、まだ反映していない。
 
+### このリポジトリで足した依存（R22、ADR-008）: タイピング音をアプリの本体から鳴らす
+
+`src-tauri/Cargo.toml` へ足した直接の依存は 2 つ（`rodio` と `cpal`）。`src-tauri/Cargo.lock` は 30 件増え、減ったものはない。ライセンスは `cargo metadata` の `license` 欄（足した時点）。aarch64-apple-darwin で解決されるのは 22 件で、残りの 8 件は Linux・Android・iOS 向け（macOS のバイナリには入らない）。
+
+| 区分 | crate（版） | ライセンス |
+| --- | --- | --- |
+| 直接の依存 | `rodio` 0.23.0（既定の機能を切り、`wav` だけ。WAV の読み込み） | MIT OR Apache-2.0 |
+| 直接の依存 | `cpal` 0.18.2（出力。既定の機能は空） | Apache-2.0 |
+| macOS で解決（WAV の読み込み） | `symphonia` 0.5.5、`symphonia-core`、`symphonia-codec-pcm`、`symphonia-format-riff`、`symphonia-metadata`（すべて 0.5.5） | すべて MPL-2.0 |
+| macOS で解決（symphonia と rodio の依存） | `encoding_rs` 0.8.44、`simdutf8` 0.1.5、`lazy_static` 1.5.1、`arrayvec` 0.7.9、`extended` 0.1.0、`dasp_sample` 0.11.0、`num-rational` 0.4.2、`num-bigint` 0.4.8、`num-integer` 0.1.47 | encoding_rs は (Apache-2.0 OR MIT) AND BSD-3-Clause、extended は MIT、そのほかは MIT OR Apache-2.0 |
+| macOS で解決（cpal の依存） | `coreaudio-rs` 0.14.2、`mach2` 0.6.0、`multiversion_no_op` 1.0.0、`objc2-core-audio` 0.3.2、`objc2-core-audio-types` 0.3.2、`objc2-audio-toolbox` 0.3.2 | coreaudio-rs は MIT/Apache-2.0、mach2 は BSD-2-Clause OR MIT OR Apache-2.0、multiversion_no_op は Apache-2.0 OR MIT、objc2 の 3 つは Zlib OR Apache-2.0 OR MIT |
+| 別のターゲット（macOS では入らない） | `alsa` 0.11.0（Apache-2.0/MIT）、`alsa-sys` 0.4.0（MIT）、`core_detect` 1.0.0（MIT/Apache-2.0）、`jni` 0.22.4、`jni-macros` 0.22.4、`num-derive` 0.4.2（以上 MIT OR Apache-2.0）、`objc2-avf-audio` 0.3.2（Zlib OR Apache-2.0 OR MIT）、`simd_cesu8` 1.2.0（Apache-2.0 OR MIT） | 左の列のとおり |
+
+- macOS でのビルドに `libclang` も `bindgen` も要らない: `cargo tree -i bindgen`、`-i libclang`、`-i coreaudio-sys` は、どれも該当なし（`cpal` 0.18 は objc2 の bindings と `coreaudio-rs` 0.14 を使う）。
+- 注意が要るのは `symphonia` の 5 つ（MPL-2.0。ファイル単位のコピーレフト）。改変せずに依存として使い、WAV を読むために最終バイナリへリンクされる（`cssparser` などと違い、コンパイル時だけの依存ではない）。配布時にライセンス文と入手先（github.com/pdeljanov/Symphonia）を表示する必要があると考えられる（解釈は未検証）。リリース前の THIRD-PARTY-NOTICES の対象に含める。
+- `cpal` は Apache-2.0 だけ（MIT の選択肢がない）。帰属表示が要る寛容系。
+- Windows 向けに解決される依存（`cpal` が WASAPI を使うための `windows` 系 crate など）は、この表に含めていない（`--filter-platform` は aarch64-apple-darwin のみ）。未確認。
+- この表は、この変更の時点の記録で、Phase 0 の自動集計（`phase0/results/licenses.json`、`scripts/audit-licenses.mjs`）には、まだ反映していない。上の「依存の集計」の件数（cargo 559 件、解決 324 件）も、この変更の前の数字のまま。
+
 ## 取り込む場合の扱い
 
 - MDE のコードを新しいリポジトリへ移す場合は、そのファイルの来歴（MDE の commit と MIT）を残し、MDE の `LICENSE` 全文をリポジトリに含める。

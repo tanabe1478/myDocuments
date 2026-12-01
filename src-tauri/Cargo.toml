@@ -28,6 +28,10 @@ base64 = "0.23"
 rquickjs = "0.15"
 notify = "8"
 trash = "5.2.9"
+# タイピング音をアプリの本体から鳴らす（ADR-008）。WAV の読み込みは rodio（既定の機能は切り、wav だけ。rodio の playback は使わない）。
+rodio = { version = "0.23", default-features = false, features = ["wav"] }
+# 出力は cpal を直接使う（rodio は出力のコールバックの時刻を渡さないため。理由は ADR-008）。既定の機能は空。macOS では libclang も bindgen も要らない。
+cpal = "0.18"
 
 [features]
 # 隔離の検証用（ADR-005 の R5）。既定では無効。有効にしたビルドにだけ、記録用のコマンド（src/probe.rs）が入る。

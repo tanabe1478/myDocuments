@@ -19,6 +19,7 @@ import {
   type IsolatedRun,
   type IsolatedServices,
   type MenuTarget,
+  type NativeSound,
   type PanelItem,
   type Plugin,
   type PluginContext,
@@ -432,6 +433,17 @@ export function createPluginRegistry(plugins: readonly (Plugin | ActionPlugin)[]
         report('error', `[plugin] 部品「${entry.id}」が呼んだ『外部の URL を開く』で、本体の側が例外を出しました`, error);
       }
     },
+    // ネイティブの音（ADR-008）。部品が止まったあと、素材を渡す、鳴らすは何もしない（resolve する）。閉じる（release）は、後片付けなので、止まったあとも通す。
+    // 本体の側の失敗（reject）は、部品に返す（部品が自分の鳴らし方に切り替えるための合図）。
+    ...(env.nativeSound
+      ? {
+          nativeSound: {
+            load: (set, files) => (entry.status === 'active' ? env.nativeSound!.load(set, files) : Promise.resolve()),
+            play: (request) => (entry.status === 'active' ? env.nativeSound!.play(request) : Promise.resolve()),
+            release: () => env.nativeSound!.release(),
+          } satisfies NativeSound,
+        }
+      : {}),
   });
 
   const allRegistrations = (): Registrations[] => entries.map((e) => e.regs);

@@ -31,5 +31,8 @@ export async function createBridge(): Promise<DocumentBridge> {
     return createMemoryBridge();
   }
   const { createTauriBridge } = await import('./tauriBridge');
-  return createTauriBridge();
+  const bridge = createTauriBridge();
+  // 隔離の検証用のビルド（VITE_ISOLATION_PROBE=1）だけ。環境変数 MDE_PROBE_HANDOFF=1 の起動のとき、受け渡しの遅れを測る（ADR-008）。
+  if (__ISOLATION_PROBE__) void import('./handoffProbe').then((m) => m.runHandoffProbe(bridge)).catch(() => {});
+  return bridge;
 }

@@ -33,6 +33,9 @@ fn main() {
         "write_clipboard_text",
         "load_plugin_permissions",
         "save_plugin_permissions",
+        "typing_sound_load",
+        "typing_sound_key",
+        "typing_sound_release",
         "set_logging",
         "append_log",
     ];

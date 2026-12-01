@@ -6,7 +6,7 @@ import { isOpenableExternalUrl } from './externalUrl';
 export const LINK_NOT_OPENABLE_MESSAGE = 'このリンクは開けません';
 
 export interface HostServicesOptions {
-  readonly bridge: Pick<DocumentBridge, 'openExternalUrl'>;
+  readonly bridge: Pick<DocumentBridge, 'openExternalUrl' | 'nativeSound'>;
   /** 利用者に知らせる（トースト）。 */
   readonly notify: (notice: { kind: 'info'; message: string }) => void;
   /** 使っている OS が macOS か。 */
@@ -18,6 +18,7 @@ export interface HostServicesOptions {
  * - 外部の URL を開く: http / https だけを既定のブラウザで開く（ネイティブ側でも検査する）。開けない URL と、開くのに失敗したときは、
  *   トースト「このリンクは開けません」で知らせる。部品は bridge を直接使わない。
  * - OS の判定: 呼んだ時点の判定を返す。
+ * - ネイティブの音（ADR-008）: bridge にあるときだけ貸す（Web のビルドと e2e のメモリ実装にはない）。部品は bridge を直接使わない。
  */
 export function createHostServices({ bridge, notify, isMacPlatform }: HostServicesOptions): HostServices {
   const notOpenable = () => notify({ kind: 'info', message: LINK_NOT_OPENABLE_MESSAGE });
@@ -30,6 +31,7 @@ export function createHostServices({ bridge, notify, isMacPlatform }: HostServic
       bridge.openExternalUrl(url).catch(notOpenable);
     },
     isMacPlatform,
+    ...(bridge.nativeSound ? { nativeSound: bridge.nativeSound } : {}),
   };
 }
 

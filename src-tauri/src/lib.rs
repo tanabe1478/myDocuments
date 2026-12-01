@@ -14,6 +14,7 @@ mod preferences;
 #[cfg(feature = "isolation-probe")]
 mod probe;
 mod session;
+mod typing_sound;
 mod watcher;
 
 use backgrounds::BackgroundImageDto;
@@ -324,6 +325,41 @@ async fn append_log(entries: serde_json::Value, log: State<'_, LogState>) -> Res
     Ok(())
 }
 
+/// タイピング音の素材（WAV を base64 にしたもの）を、選んでいる音色について 1 度だけ受け取り、メモリに置く（出力は開かない。ADR-008）。
+/// 読めた数を返す。1 つも読めなければエラー（画面は Web Audio に切り替える）。
+#[tauri::command]
+async fn typing_sound_load(timbre: String, sounds: Vec<String>, state: State<'_, typing_sound::TypingSound>) -> Result<usize, CommandError> {
+    let timbre = typing_sound::Timbre::parse(&timbre).ok_or_else(|| CommandError::new(ErrorKind::InvalidInput, "unknown timbre"))?;
+    let files = typing_sound::decode_sounds(&sounds)?;
+    // WAV の読み込みと、スレッドとのやりとりの待ちは、非同期の実行系を止めないよう別のスレッドで行う。
+    let outcome = tauri::async_runtime::spawn_blocking({
+        let state = state.inner().clone();
+        move || state.load(timbre, files)
+    })
+    .await
+    .map_err(|_| CommandError::new(ErrorKind::Io, "typing sound load failed"))??;
+    Ok(outcome.ok)
+}
+
+/// 鳴らすキーの要求を出す。待たずに戻る（鳴らすかどうか、どの素材か、揺れは、スレッドが決める）。出力を開けなかったときは、
+/// 次の呼び出しから失敗を返し、画面が Web Audio に切り替える。`sent_at` は、画面が頼んだ時刻（UNIX 時間のミリ秒。計測用）。
+#[tauri::command]
+async fn typing_sound_key(kind: String, volume: String, timbre: String, sent_at: Option<f64>, state: State<'_, typing_sound::TypingSound>) -> Result<(), CommandError> {
+    let received = std::time::Instant::now();
+    let handoff = typing_sound::handoff_ms(sent_at, std::time::SystemTime::now());
+    let invalid = |what: &str| CommandError::new(ErrorKind::InvalidInput, what.to_string());
+    let kind = typing_sound::Kind::parse(&kind).ok_or_else(|| invalid("unknown kind"))?;
+    let volume = typing_sound::Volume::parse(&volume).ok_or_else(|| invalid("unknown volume"))?;
+    let timbre = typing_sound::Timbre::parse(&timbre).ok_or_else(|| invalid("unknown timbre"))?;
+    state.key(kind, volume, timbre, handoff, received)
+}
+
+/// タイピング音の設定がオフになった。出力を閉じて、素材を捨てる（待たない）。
+#[tauri::command]
+async fn typing_sound_release(state: State<'_, typing_sound::TypingSound>) -> Result<(), CommandError> {
+    state.release()
+}
+
 /// UI が終了の確認を済ませた後に呼ぶ。アプリを終了する。
 #[tauri::command]
 async fn close_app(app: AppHandle, guard: State<'_, CloseGuard>) -> Result<(), CommandError> {
@@ -423,6 +459,9 @@ macro_rules! app_commands {
             write_clipboard_text,
             load_plugin_permissions,
             save_plugin_permissions,
+            typing_sound_load,
+            typing_sound_key,
+            typing_sound_release,
             set_logging,
             append_log,
             $($extra),*
@@ -445,6 +484,7 @@ pub fn run() {
         .manage(DocumentWatcher::default())
         .manage(FolderWatcher::default())
         .manage(CloseGuard::default())
+        .manage(typing_sound::TypingSound::new(log_state.clone()))
         .manage(log_state);
     // クリップボードに書くための Rust 側の API（ClipboardExt）だけを使う。JavaScript 向けのコマンドは capabilities で許可しない
     // （書く入口は write_clipboard_text だけ）。隔離の検証用のビルドは、書き込みを記録に差し替えるので、プラグインを入れない。
@@ -648,6 +688,39 @@ mod logging_acl_tests {
             .collect::<Vec<_>>()
             .join("\n");
         for name in ["set_logging", "append_log"] {
+            assert!(text.contains(name), "{name}");
+            assert!(text.contains(&format!("allow-{}", name.replace('_', "-"))), "{name}");
+        }
+    }
+}
+
+/// タイピング音のコマンド（ADR-008）は、ほかの自前のコマンドと同じ作りで、main の窓だけに許可されることの検査。
+/// 許可するのは 3 つのコマンドだけ（素材を渡す、鳴らす、閉じる）。出力の機器や素材のファイルを扱う別のコマンドや、音のプラグインの許可はない。
+#[cfg(test)]
+mod typing_sound_acl_tests {
+    const COMMANDS: [&str; 3] = ["typing_sound_load", "typing_sound_key", "typing_sound_release"];
+
+    #[test]
+    fn the_typing_sound_commands_are_granted_to_the_main_window_only() {
+        let caps: serde_json::Value = serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
+        let permissions: Vec<&str> = caps["permissions"].as_array().unwrap().iter().filter_map(|p| p.as_str()).collect();
+        for name in COMMANDS {
+            assert!(permissions.contains(&format!("allow-{}", name.replace('_', "-")).as_str()), "{name}");
+        }
+        let sound_related: Vec<&&str> = permissions.iter().filter(|p| p.contains("sound") || p.contains("audio")).collect();
+        assert_eq!(sound_related.len(), COMMANDS.len(), "only the three own commands may be granted: {sound_related:?}");
+        assert_eq!(caps["windows"], serde_json::json!(["main"]));
+    }
+
+    #[test]
+    fn the_generated_acl_has_the_three_commands() {
+        let out = std::path::Path::new(env!("OUT_DIR"));
+        let text = ["acl-manifests.json", "capabilities.json"]
+            .iter()
+            .map(|name| std::fs::read_to_string(out.join(name)).unwrap())
+            .collect::<Vec<_>>()
+            .join("\n");
+        for name in COMMANDS {
             assert!(text.contains(name), "{name}");
             assert!(text.contains(&format!("allow-{}", name.replace('_', "-"))), "{name}");
         }

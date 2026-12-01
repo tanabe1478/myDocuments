@@ -72,6 +72,16 @@ impl LogState {
         self.write_lines(&lines);
     }
 
+    /// Rust 側の出来事を 1 行書く（有効の間だけ）。source と event は `[a-z0-9._-]`、data は sanitize_data と同じ検査を通す。
+    /// タイピング音（typing_sound.rs）が、本体の出力の出来事と計測のまとめを書くのに使う。本文とパスは、呼び出し側が渡さない。
+    pub fn record(&self, level: &str, source: &str, event: &str, data: &Map<String, Value>) {
+        if !self.is_enabled() || !LEVELS.contains(&level) || !is_valid_name(source) || !is_valid_name(event) {
+            return;
+        }
+        let clean = sanitize_data(Some(&Value::Object(data.clone())));
+        self.write_lines(&[format_line(SystemTime::now(), level, source, event, &clean)]);
+    }
+
     /// パニックを書く（有効の間だけ）。フックの中なので、鍵が取れなければ（パニックが書き込みの最中に起きた）書かない。
     pub fn record_panic(&self, message: &str, location: Option<(&str, u32)>) {
         if !self.is_enabled() {

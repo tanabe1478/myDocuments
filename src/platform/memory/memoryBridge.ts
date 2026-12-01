@@ -20,7 +20,7 @@ import {
   type SaveResult,
   type SessionInfo,
 } from '../DocumentBridge';
-import { normalizePermissionsFile, type PluginPermissionsFile } from '../../plugin-api';
+import { normalizePermissionsFile, type NativeSoundRequest, type PluginPermissionsFile } from '../../plugin-api';
 import type { LogEntry } from '../../logging/types';
 import { isOpenableExternalUrl } from '../externalUrl';
 import { decodeBytes, encodeText, sameBytes, sha256Hex, sniffImageMime } from './bytes';
@@ -74,6 +74,12 @@ export interface E2ESeed {
   isolated?: { plugins: string[]; activateTimeoutMs?: number; runTimeoutMs?: number; bundled?: boolean };
   /** 部品の権限の、保存済みの決定（再読み込みをまたいで保たれた値があれば、そちらが先）。 */
   pluginPermissions?: PluginPermissionsFile;
+  /**
+   * ネイティブの音（ADR-008）の代わり。書いたときだけ、bridge が nativeSound を持つ（既定はなし。部品は Web Audio で鳴らす）。
+   * 実際の音は出さず、渡された素材と鳴らす要求を state.nativeSound に記録する。failLoad と failPlay が true の間は、その呼び出しが失敗する
+   * （部品が Web Audio に切り替えることを確かめるため。テストが途中で書き換えてよい）。
+   */
+  nativeSound?: { failLoad?: boolean; failPlay?: boolean };
 }
 
 /** テストが window.__mdeE2E 経由で観測・操作するもの。 */
@@ -127,6 +133,8 @@ export interface E2EState {
   clipboard: string[];
   /** savePluginPermissions に渡された値（保存された順）。 */
   savedPluginPermissions: PluginPermissionsFile[];
+  /** ネイティブの音の代わりの記録（seed の nativeSound があるときだけ。なければ null）。 */
+  nativeSound: { loads: Array<{ set: string; sizes: number[] }>; plays: NativeSoundRequest[]; releases: number; failLoad: boolean; failPlay: boolean } | null;
   /**
    * アプリのログ（ADR-007）。ネイティブ側の app.log の代わり。ネイティブ側と同じく、有効（setLogging(true)）の間だけ entries に残す
    * （無効の間に appendLog が呼ばれても記録しない。呼ばれた回数は appendLogCalls に残るので、既定で 1 回も呼ばれないことを確かめられる）。
@@ -261,6 +269,7 @@ export function createMemoryBridge(): DocumentBridge {
     fullscreen: false,
     clipboard: [],
     savedPluginPermissions: [],
+    nativeSound: seed.nativeSound ? { loads: [], plays: [], releases: 0, failLoad: seed.nativeSound.failLoad === true, failPlay: seed.nativeSound.failPlay === true } : null,
     logging: { enabled: false, setLoggingCalls: [], appendLogCalls: [], entries: [] },
     failNext: {},
     images: new Map(),
@@ -734,6 +743,23 @@ export function createMemoryBridge(): DocumentBridge {
       // ネイティブ側と同じく、1 回に 100 件まで。
       for (const entry of entries.slice(0, 100)) state.logging.entries.push({ t: new Date().toISOString(), ...structuredClone(entry) });
     },
+    ...(state.nativeSound
+      ? {
+          nativeSound: {
+            async load(set: string, files: readonly ArrayBuffer[]) {
+              if (state.nativeSound?.failLoad) throw new BridgeError('invalid-input', 'the sounds cannot be read');
+              state.nativeSound?.loads.push({ set, sizes: files.map((f) => f.byteLength) });
+            },
+            async play(request: NativeSoundRequest) {
+              if (state.nativeSound?.failPlay) throw new BridgeError('io', 'native output unavailable');
+              state.nativeSound?.plays.push({ ...request });
+            },
+            async release() {
+              if (state.nativeSound) state.nativeSound.releases += 1;
+            },
+          },
+        }
+      : {}),
     async toggleFullscreen() {
       state.calls.fullscreen++;
       state.fullscreen = !state.fullscreen;

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { PLUGIN_API_VERSION, createPluginRegistry, type EditorExtensionEnvironment, type Plugin } from '../plugin-api';
+import { PLUGIN_API_VERSION, createPluginRegistry, type EditorExtensionEnvironment, type NativeSound, type Plugin } from '../plugin-api';
 import { LINK_NOT_OPENABLE_MESSAGE, createHostServices } from './hostServices';
 
 function setup(openExternalUrl: (url: string) => Promise<void> = () => Promise.resolve()) {
@@ -39,6 +39,21 @@ describe('host services: open an external URL (same path the app had for ⌘/Ctr
 
   it('answers the OS check as given', () => {
     expect(setup().services.isMacPlatform()).toBe(true);
+  });
+});
+
+describe('host services: the native sound (ADR-008)', () => {
+  const native: NativeSound = { load: async () => {}, play: async () => {}, release: async () => {} };
+
+  it('lends the native sound when the bridge has it (the Tauri window)', () => {
+    const services = createHostServices({ bridge: { openExternalUrl: async () => {}, nativeSound: native }, notify: vi.fn(), isMacPlatform: () => true });
+    expect(services.nativeSound).toBe(native);
+  });
+
+  it('does not have the key at all when the bridge has none (the Web build and e2e use the memory bridge)', () => {
+    const { services } = setup();
+    expect('nativeSound' in services).toBe(false);
+    expect(services.nativeSound).toBeUndefined();
   });
 });
 

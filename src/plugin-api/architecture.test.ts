@@ -93,8 +93,13 @@ describe('src/features/: what a bundled plugin may import', () => {
         'features/typing-sound/player.test.ts',
         'features/typing-sound/onset.test.ts',
         'features/typing-sound/plugin.test.ts',
+        'features/typing-sound/native.ts',
+        'features/typing-sound/native.test.ts',
+        'features/typing-sound/nativeParity.test.ts',
       ]),
     );
+    // ネイティブの音（ADR-008）は、本体が貸す機能（plugin-api の NativeSound）だけを使う。bridge や platform は import しない。
+    expect(specifiers(path.join(FEATURES, 'typing-sound', 'native.ts')).sort()).toEqual(['../../plugin-api', './keys', './player']);
     expect(specifiers(path.join(FEATURES, 'typing-sound', 'extension.ts'))).toEqual(expect.arrayContaining(['@codemirror/state', '@codemirror/view', './player']));
     // 素材は、自分のフォルダの sounds/ の中のものだけを、Vite の ?url で取り込む（キーボード 10 個、加工後のタイプライター 8 個）。
     // 元の録音（sounds/typewriter/original/）は import しない（dist に入れない）。
@@ -169,7 +174,7 @@ describe('src/features/: what a bundled plugin may import', () => {
           const ok = isList || isInside(target, PLUGIN_API) || (own !== undefined && isInside(target, path.join(FEATURES, own)));
           if (!ok) violations.push(`${rel(file)}: ${spec}`);
         } else {
-          const ok = /^@codemirror\//.test(spec) || /^@lezer\//.test(spec) || spec === 'react' || spec.startsWith('react/') || (isTest && spec === 'vitest');
+          const ok = /^@codemirror\//.test(spec) || /^@lezer\//.test(spec) || spec === 'react' || spec.startsWith('react/') || (isTest && (spec === 'vitest' || /^node:(fs|path|url)$/.test(spec)));
           if (!ok) violations.push(`${rel(file)}: ${spec}`);
         }
       }

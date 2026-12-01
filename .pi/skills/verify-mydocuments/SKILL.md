@@ -1,6 +1,6 @@
 ---
 name: verify-mydocuments
-description: Immersive Markdown Editor（Tauri 2 + CodeMirror 6 の没入型 Markdown エディタ）の動作を、実ユーザー面で再現可能に起動・操作・証跡化する。primary は VITE_E2E ビルドの Web UI を Playwright（chromium）で操作する面、secondary は macOS の Tauri debug ビルドの窓の観測。文書の保存、設定画面（外観と編集の節、最後の節「診断」のログの設定）と外観、左サイドバーとエクスプローラー（フォルダツリー、作成・名前の変更・ゴミ箱への移動、移動（ドラッグアンドドロップ、切り取りと貼り付け、同じ名前があるときの確認、開いている文書への追従）、外部の変更の自動反映、同梱の段 2 の部品「パスをコピー」と部品の権限の確認）、右ペインの部品のパネルと同梱の部品「アウトライン」、同梱の部品「タイピング音」（設定画面の「執筆の補助」のチェックと「音」の節の音色と音量、音色の切り替え、鳴り始めの位置、鳴らす要求の数え方、アプリのログへの記録）、アプリのログ基盤（設定「ログを記録する」、本体のロガー、Rust の app.log）、性能の計測（ログがオンの間だけ、区間ごとの所要時間を 1 分ごとにまとめる。ADR-007 の R16）、執筆モード、保存の信頼性、書き心地（Enter でのリストの継続、カーソルのない行で記法を隠す記号の表示、⌘/Ctrl+クリックでリンクを開く操作、隠した行のチェックボックスのクリックでの切り替え、表の表示と列幅・横スクロール、表の中の Tab でのセルの移動、表の入力の支援、コードブロックの色と閉じのフェンスと ⌘/Ctrl+Enter で抜ける操作と言語名の補完を含む）を変えたとき、または変更を検証して証跡を残したいときに使う。
+description: Immersive Markdown Editor（Tauri 2 + CodeMirror 6 の没入型 Markdown エディタ）の動作を、実ユーザー面で再現可能に起動・操作・証跡化する。primary は VITE_E2E ビルドの Web UI を Playwright（chromium）で操作する面、secondary は macOS の Tauri debug ビルドの窓の観測。文書の保存、設定画面（外観と編集の節、最後の節「診断」のログの設定）と外観、左サイドバーとエクスプローラー（フォルダツリー、作成・名前の変更・ゴミ箱への移動、移動（ドラッグアンドドロップ、切り取りと貼り付け、同じ名前があるときの確認、開いている文書への追従）、外部の変更の自動反映、同梱の段 2 の部品「パスをコピー」と部品の権限の確認）、右ペインの部品のパネルと同梱の部品「アウトライン」、同梱の部品「タイピング音」（設定画面の「執筆の補助」のチェックと「音」の節の音色と音量、音色の切り替え、鳴り始めの位置、鳴らす要求の数え方、本体（Rust）のネイティブの音と Web Audio の控えの選び方、アプリのログへの記録）、アプリのログ基盤（設定「ログを記録する」、本体のロガー、Rust の app.log）、性能の計測（ログがオンの間だけ、区間ごとの所要時間を 1 分ごとにまとめる。ADR-007 の R16）、執筆モード、保存の信頼性、書き心地（Enter でのリストの継続、カーソルのない行で記法を隠す記号の表示、⌘/Ctrl+クリックでリンクを開く操作、隠した行のチェックボックスのクリックでの切り替え、表の表示と列幅・横スクロール、表の中の Tab でのセルの移動、表の入力の支援、コードブロックの色と閉じのフェンスと ⌘/Ctrl+Enter で抜ける操作と言語名の補完を含む）を変えたとき、または変更を検証して証跡を残したいときに使う。
 ---
 
 # verify-mydocuments
@@ -21,6 +21,7 @@ description: Immersive Markdown Editor（Tauri 2 + CodeMirror 6 の没入型 Mar
   - Tauri の窓で app.log が実際に書かれること（アプリのログ。ADR-007）。Rust の書き込みは src-tauri の cargo test、Web UI の記録はメモリ bridge の window.__mdeE2E.logging で確かめる。窓の中のコマンドの呼び出し（IPC）を通した書き込みは未確認。実ユーザーのログの領域（~/Library/Logs/）には触れない。
   - Tauri の窓（WKWebView）でのドラッグアンドドロップと、⌘X、⌘V のキーの届き方（ADR-003 の R15）。Web UI の drag の step は chromium のマウスの模擬で、実際の OS のドラッグではない。実際のファイルシステム（APFS の大文字小文字を区別しない動き）での同じ名前の判定は、src-tauri の cargo test（一時ディレクトリ）が見る。
   - Tauri の窓（WKWebView）でのコードブロックの言語の遅延読み込み（CSP の下で別ファイルが読めること）と、色と補完の一覧の見え方（ADR-004 追補（コードブロック））。Web UI では、本番と同じ CSP をヘッダに付けた静的サーバーに dist を載せて chromium で確かめた（Skill のシナリオには含めない）。
+  - ネイティブのタイピング音（ADR-008）の実際の音（Rust、OS の出力）。Playwright は、画面の側が本体へ頼んだ内容（seed の nativeSound の記録するだけの代わり）までを見る。本物のスピーカーの音、何日も使ったあとの遅れ、Windows は未確認。Rust の鳴らし方は src-tauri の cargo test（出力はメモリに書き出す偽物）。窓の中の受け渡しの遅れだけ、検証用のビルドで測る（「受け渡しの遅れの計測」の節）。
   - Tauri 窓へのキー入力・クリック。窓の描画（ツリーと作成ボタンを含む）と、前回の文書・フォルダの再オープン（起動時の自動処理）だけを撮影で確かめる。
 
 ## Launch
@@ -79,6 +80,7 @@ seed は window.__E2E_SEED__ に入る初期状態で、ページを開く前に
 - files: パス → バイト列。値は number[]、または { text, bom?, crlf? }、{ raw }（改行を変換しない文字列）、{ lines: { template, count } }（template の {n} を行番号にする）、{ png: { width, height, rgb } }（単色の PNG）、{ base64 }。パスは仮想（/docs/note.md のように、メモリ上のファイルシステムのキー）。
 - openPath、savePath、imagePath、folderPath: 次に「開く」「保存」「画像を選ぶ」「フォルダを開く」ダイアログが返すパス（null はキャンセル）。
 - preferences: 保存済みの設定（外観など。範囲外の項目だけ既定値に戻る）。
+- nativeSound: { failLoad?, failPlay? }。書くと、メモリ bridge がネイティブの音の代わり（記録するだけ）を持つ（既定はなし。部品は Web Audio で鳴らす）。failLoad と failPlay が true の間は、その呼び出しが失敗する（Web Audio への切り替えの確認用）。
 - emptyFolders、symlinkFolders、bulkFolders、unreadableFolders: フォルダ構造は files のパスから導く（/work/a/b.md があれば /work と /work/a がフォルダ）。そこに足せない場合の手段。emptyFolders は空のフォルダ（パスの配列）、symlinkFolders はフォルダへのリンクに見えるパス、bulkFolders は { path, count } で path の直下に item-00001.md から count 件の（中身のない）ファイル、unreadableFolders は読むと権限エラーになるフォルダ。開けないファイルは、files に .png や .json を置けばよい。名前がドットで始まるものは隠しとして除かれる。
 - drafts、session: 前回の強制終了後の草稿、前回の文書とフォルダ（{ lastPath, lastFolder }）。再読み込みをまたいで保たれるのは lastFolder だけ（sessionStorage）。drafts の要素に baseRevisionOfFile（files のそのパスの SHA-256 を baseRevision にする）を書ける。
 
@@ -89,7 +91,7 @@ steps は上から順に実行し、外れたら止めて exit 1 にする。
 - 観測: observe（名前。files に仮想パスを並べると、バイト数、bom、crlf、lf、text を記録）、eval（ページ内で式を評価して記録）。
 - 検査: expect。対象は eval（式）か、testId / role+name / label / text / css のいずれか（設定画面の中なら panel: true）。read は text（既定）、count、visible、focused、attr:<name>、css:<prop>。比較は equals、not、contains、matches（正規表現）、gte、lte。timeout（既定 3000ms）まで再試行する。note は報告用の説明。
 
-key の ControlOrMeta はその OS の Mod キー（macOS は Cmd、それ以外は Ctrl）。安定したハンドルは data-testid（doc-title、unsaved-mark、toast、conflict-bar、conflict-diff、conflict-reload、conflict-keep、diff-dialog、recovery-dialog、settings-button、settings-dialog、settings-editing、sidebar、sidebar-toggle、sidebar-close、right-pane、right-pane-toggle、right-pane-close、sidebar-empty、open-folder、retry-folder、restore-failure、change-folder、refresh-folder、new-file、new-folder、folder-name、file-tree、explorer-tree-area、tree-item、tree-note、tree-name-input、tree-name-error、tree-context-menu、confirm-trash、trash-ok、trash-cancel、menu-cut、menu-paste、confirm-move-conflict、move-conflict-message、move-conflict-kinds、move-replace、move-replace-reason、move-keep-both、move-cancel、char-count、canvas-bg、canvas-bg-image、canvas-surface、contrast-ratio、contrast-warning ほか）と、.cm-content、.cm-line、aria の名前（ツリーは role treeitem と名前）（dialog「設定」、radio「単色」「窓いっぱい」など）。観測の入口は window.__mdeE2E（calls、physicalWrites、log、conflicts、drafts、backups、savedPreferences、session、openedFolder、listed、watched、watchedFolders、trashed、renames、moves（別のフォルダへ移した項目と conflict）、moveCalls（moveEntry の呼び出しの記録）、openedUrls（リンクを開く操作で渡された URL。ブラウザは開かない）、clipboard（クリップボードに書かれた文字列の記録。OS のクリップボードには書かない）、savedPluginPermissions（保存された部品の権限の決定）、logging（アプリのログ。enabled、setLoggingCalls、appendLogCalls、entries。ネイティブ側の app.log の代わりで、有効の間の行だけ entries に残る。性能の計測の行は source が perf、perf-slow、perf-system）、failNext（次の 1 回だけ、openDocument、saveDocument、saveDocumentAs、writeDraft、moveEntry を失敗させる。テスト用）、closed、fullscreen、editor.getText()、readFile(path)）。性能の計測のまとめを 1 分を待たずに書かせるのは window.__mdePerf.flush()（e2e のビルドだけ）。タイピング音の音の要求は別に window.__mdeE2ETypingSound（fetches、fetchedTimbres、contexts、decoded、decodedTimbres、decodedOffsets、decodedCount、requests。e2e のビルドだけ）。
+key の ControlOrMeta はその OS の Mod キー（macOS は Cmd、それ以外は Ctrl）。安定したハンドルは data-testid（doc-title、unsaved-mark、toast、conflict-bar、conflict-diff、conflict-reload、conflict-keep、diff-dialog、recovery-dialog、settings-button、settings-dialog、settings-editing、sidebar、sidebar-toggle、sidebar-close、right-pane、right-pane-toggle、right-pane-close、sidebar-empty、open-folder、retry-folder、restore-failure、change-folder、refresh-folder、new-file、new-folder、folder-name、file-tree、explorer-tree-area、tree-item、tree-note、tree-name-input、tree-name-error、tree-context-menu、confirm-trash、trash-ok、trash-cancel、menu-cut、menu-paste、confirm-move-conflict、move-conflict-message、move-conflict-kinds、move-replace、move-replace-reason、move-keep-both、move-cancel、char-count、canvas-bg、canvas-bg-image、canvas-surface、contrast-ratio、contrast-warning ほか）と、.cm-content、.cm-line、aria の名前（ツリーは role treeitem と名前）（dialog「設定」、radio「単色」「窓いっぱい」など）。観測の入口は window.__mdeE2E（calls、physicalWrites、log、conflicts、drafts、backups、savedPreferences、session、openedFolder、listed、watched、watchedFolders、trashed、renames、moves（別のフォルダへ移した項目と conflict）、moveCalls（moveEntry の呼び出しの記録）、openedUrls（リンクを開く操作で渡された URL。ブラウザは開かない）、clipboard（クリップボードに書かれた文字列の記録。OS のクリップボードには書かない）、savedPluginPermissions（保存された部品の権限の決定）、logging（アプリのログ。enabled、setLoggingCalls、appendLogCalls、entries。ネイティブ側の app.log の代わりで、有効の間の行だけ entries に残る。性能の計測の行は source が perf、perf-slow、perf-system）、failNext（次の 1 回だけ、openDocument、saveDocument、saveDocumentAs、writeDraft、moveEntry を失敗させる。テスト用）、closed、fullscreen、editor.getText()、readFile(path)）。性能の計測のまとめを 1 分を待たずに書かせるのは window.__mdePerf.flush()（e2e のビルドだけ）。ネイティブの音の代わりの記録は window.__mdeE2E.nativeSound（seed の nativeSound があるときだけ。loads（素材を渡した音色とバイト数）、plays（鳴らす要求）、releases、failLoad、failPlay）。タイピング音の Web Audio の音の要求は別に window.__mdeE2ETypingSound（fetches、fetchedTimbres、contexts、decoded、decodedTimbres、decodedOffsets、decodedCount、requests。e2e のビルドだけ）。
 
 ## Evidence
 
@@ -172,6 +174,20 @@ node .pi/skills/verify-mydocuments/scripts/check-probe-absent.mjs           # �
 - 検証用のビルドは、repo の dist/ を検証用のコード入りにする。終わったら、通常の `tauri.mjs build`（--probe なし）か `npm run build` で作り直してから、check-probe-absent.mjs を実行する。
 - 届かなかった項目の結論は、その経路が実際に試されたこと（自己申告に、拒否のエラーが出ていること）と、対照が届いたことの両方で支える。
 
+## 受け渡しの遅れの計測（ADR-008 の Q1）
+
+タイピング音を本体（Rust）から鳴らすので、画面（WKWebView）から本体へのコマンドの往復を、実際の Tauri の窓で測る。上の「隔離した操作（段 2）の検証」と同じ検証用のビルド（Cargo の feature `isolation-probe` と `VITE_ISOLATION_PROBE=1`）を使い、本体の出力は音を出さない出力（何もしない。10 ms ごとに混ぜ器を回して捨てる）に差し替わる。OS へのキー入力・マウス操作は送らず、run 専用の HOME で動かす（実ユーザーのアプリとログには触れない）。
+
+```
+node .pi/skills/verify-mydocuments/scripts/tauri.mjs build --probe             # 検証用のビルド（別の target ディレクトリ）
+node .pi/skills/verify-mydocuments/scripts/handoff-probe.mjs --run-id <id>     # 起動、窓の中の計測（src/platform/handoffProbe.ts）、停止、集計
+```
+
+- 窓の中で、本物のコマンド（typing_sound_load、typing_sound_key）を、35 ms おきに 200 回と、続けて 300 回、2 ラウンド（素材を渡してから 4 秒後と約 20 秒後）呼ぶ。結果は evidence/handoff-probe/（handoff.json、report.jsonl、handoff.jsonl）。環境変数 MDE_PROBE_HANDOFF=1 を、この script が付ける。
+- handoff.json の roundtrip は往復（spaced は 1 回ごと。WKWebView の performance.now は 1 ms 単位。burstAverageMs は続けた 300 回の平均）、rust.handoff は画面が頼んでから本体が受け取るまでの一方向、rust.mixStart は受け取ってから混ぜ始めるまで（偽の出力が 10 ms ごとに回す待ちを含むので、実機の値ではない）。
+- exit code: 0 は往復の spaced の中央値と p95 が 5 ms 以下、2 は 5 ms を超えた、3 は測れなかった（窓が起動しない、記録が出ない）。
+- 終わったら、通常のビルド（`npm run build`、または tauri.mjs build の --probe なし）をし直してから check-probe-absent.mjs を実行する。この計測のコードは、本番の dist と通常の実行ファイルに入らない。
+
 ## Helpers
 
 すべて Node で、.pi/skills/verify-mydocuments/scripts/ にある。呼び出し方は上の各節のとおり。
@@ -183,6 +199,7 @@ node .pi/skills/verify-mydocuments/scripts/check-probe-absent.mjs           # �
 - cleanup.mjs: この run のプロセスの停止（pid がこの run のものと確認できたときだけ）と dist の削除。
 - isolation-probe.mjs: 隔離した操作（段 2）の隔離の検証（受け口の起動、検証用の Tauri の起動と停止、判定。macOS 専用）。
 - check-probe-absent.mjs: 本番の dist/ と通常の実行ファイルに、検証用のコードがないことの検査。
+- handoff-probe.mjs: 画面から本体への、タイピング音のコマンドの受け渡しの遅れの計測（検証用の Tauri を run 専用の HOME で起動し、窓の中の計測が終わるのを待ち、止めて、集計する。macOS 専用）。
 - check-skill.mjs: この Skill の形式検査（依存なし。`node .pi/skills/verify-mydocuments/scripts/check-skill.mjs`）。Skill を編集したら実行する。
 
 共通処理は lib.mjs（直接は実行しない）。保守は maintain-verification-skill に引き継ぐ。

@@ -52,12 +52,15 @@ pub fn isolation_probe_canary(who: String) -> String {
 pub struct ProbeConfig {
     /// 127.0.0.1 の受け口の URL（例: http://127.0.0.1:PORT）。環境変数 `MDE_PROBE_NET`。
     net: String,
+    /// 画面から本体への受け渡しの遅れを測る検証（ADR-008 の Q1）を行うか。環境変数 `MDE_PROBE_HANDOFF` が 1 のとき true。
+    handoff: bool,
 }
 
 #[tauri::command]
 pub fn isolation_probe_config() -> ProbeConfig {
     ProbeConfig {
         net: std::env::var("MDE_PROBE_NET").unwrap_or_default(),
+        handoff: std::env::var("MDE_PROBE_HANDOFF").is_ok_and(|v| v == "1"),
     }
 }
 
@@ -65,6 +68,12 @@ pub fn isolation_probe_config() -> ProbeConfig {
 #[tauri::command]
 pub fn isolation_probe_report(line: String) {
     append("report.jsonl", &line);
+}
+
+/// タイピング音の受け渡しの計測（ADR-008 の Q1）。本体が受け取るまでと、混ぜ始めるまでの 1 件ごとの値（ミリ秒）を、
+/// `handoff.jsonl` に 1 行ずつ書く。出力は音を出さない出力（typing_sound.rs の SilentBackend）。指定がなければ何もしない。
+pub fn record_handoff_sample(kind: &str, ms: f64) {
+    append("handoff.jsonl", &format!("{{\"kind\":\"{kind}\",\"ms\":{ms:.4}}}"));
 }
 
 /// クリップボードへの書き込みの記録（`clipboard.log`）。この検証用のビルドは、OS のクリップボードには書かず、ここに 1 行（文字数と先頭の 40 文字）を

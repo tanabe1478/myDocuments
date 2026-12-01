@@ -220,6 +220,32 @@ export interface SettingHandle<T> {
 /** 本文の表示の種類。markdown は Markdown として扱う文書、plain は素のテキスト（.txt、.text）。 */
 export type TextKind = 'markdown' | 'plain';
 
+/** ネイティブの音に頼む、鳴らす要求（本体の Rust が、間引き、素材の選び方、揺れを決める）。 */
+export interface NativeSoundRequest {
+  /** 音の種類。Enter だけ低い音。 */
+  readonly kind: 'key' | 'enter';
+  /** 音量の段階。 */
+  readonly volume: 'low' | 'medium' | 'high';
+  /** 素材の組の名前（load で渡したもの）。 */
+  readonly set: string;
+  /** 要求を出した時刻（UNIX 時間のミリ秒。本体が受け取るまでの遅れの計測用）。 */
+  readonly sentAt: number;
+}
+
+/**
+ * ネイティブの音（ADR-008）。WebKit の Web Audio を通さず、本体（Rust）が OS の音の仕組みで鳴らす。
+ * 実装は本体（src/platform/）。無い環境（Web のビルド、e2e）では HostServices.nativeSound が undefined で、部品は自分の鳴らし方に戻る。
+ * 段 3 だけに貸す（段 2 の部品には貸さない）。
+ */
+export interface NativeSound {
+  /** 素材の組（WAV のバイト列）を、名前をつけて本体へ渡す。本体が読み込んでメモリに置く（出力は開かない）。読めなければ reject。 */
+  load(set: string, files: readonly ArrayBuffer[]): Promise<void>;
+  /** 鳴らす要求。待たなくてよい。本体が出力を開けなかった、内部で失敗した、素材がないときは reject（部品は自分の鳴らし方に切り替える）。 */
+  play(request: NativeSoundRequest): Promise<void>;
+  /** もう鳴らさない（設定がオフ）。本体は出力を閉じて、素材を捨てる。 */
+  release(): Promise<void>;
+}
+
 /**
  * 本体が部品に貸す機能。部品は、bridge（ネイティブへの入口）やブラウザの API を直接使わず、これを呼ぶ。
  * 段 3（エディタの中の拡張。同梱の部品と、信頼した部品）だけに貸す。段 1・段 2 に貸すときは、権限の確認が要る（ADR-005 の R4）。
@@ -236,6 +262,8 @@ export interface HostServices {
   openExternalUrl(url: string): void;
   /** 使っている OS が macOS か（Cmd と Ctrl の使い分けなどに使う）。呼んだ時点の判定で、値を覚えてよい固定の値とは限らない。 */
   isMacPlatform(): boolean;
+  /** ネイティブの音（上の NativeSound）。使えない環境（Web のビルド、e2e）では undefined。 */
+  readonly nativeSound?: NativeSound;
 }
 
 /** 拡張を作るときにホストが渡す、今の文書についての情報と、本体が貸す機能。 */

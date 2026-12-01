@@ -61,6 +61,14 @@ function decodeBase64(data: string): Uint8Array {
   return bytes;
 }
 
+/** バイト列を base64 にする（Rust 側が JSON で受け取る素材。数十 KB なので、小さく区切って文字列にする）。 */
+export function encodeBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+
 /**
  * セッションの更新は、読んでから書く（渡した項目以外を保つため）。並行して呼ばれても取りこぼさないよう、順番に実行する。
  */
@@ -146,6 +154,14 @@ export function createTauriBridge(): DocumentBridge {
     savePluginPermissions: (permissions) => call<void>('save_plugin_permissions', { permissions }),
     setLogging: (enabled: boolean) => call<void>('set_logging', { enabled }),
     appendLog: (entries) => call<void>('append_log', { entries }),
+    // ネイティブの音（ADR-008）。素材は 1 度だけ渡し、鳴らす要求は小さな引数だけ。Rust 側の引数名は timbre と sent_at（Tauri が camelCase から変換する）。
+    nativeSound: {
+      load: async (set, files) => {
+        await call<number>('typing_sound_load', { timbre: set, sounds: files.map(encodeBase64) });
+      },
+      play: ({ kind, volume, set, sentAt }) => call<void>('typing_sound_key', { kind, volume, timbre: set, sentAt }),
+      release: () => call<void>('typing_sound_release'),
+    },
     async toggleFullscreen() {
       const win = getCurrentWindow();
       const next = !(await win.isFullscreen());

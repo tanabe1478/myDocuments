@@ -6,6 +6,8 @@ Accepted（2026-11-10、承認者: プロジェクトオーナー）。実機で
 
 R16（2026-11-11）で、「性能の計測」の節を足した。実機で、時間がたつと重い感じがし、タイピング音だけが打鍵から遅れて鳴る（文字の表示は遅れない。再起動で直る）という不具合が出た。R14 のログは、失敗と状態の変化しか書かないので、どこが遅くなったかは分からなかった。
 
+R22（2026-12-01）で、タイピング音を本体（Rust）から鳴らすようにした（docs/decision-008-native-typing-sound.md）。出力の出来事（開いた、閉じた、エラー、機器の切り替え、Web Audio への切り替え）の行と、受け渡しの計測を足した（下の表と「ネイティブの音の計測（R22）」）。
+
 R20（2026-11-11）で、R16 の画面の止まり（frames）の見張りを、操作のあと 1 秒だけに変えた（下の「性能の計測（R16）」の「画面の止まり」と「R20: 見張りを操作のあとだけにした」）。
 
 ## Context
@@ -87,7 +89,16 @@ app.log が 1 MiB 以上なら、書く前に app.log.1 へ移す（既存の ap
 | typing-sound | decode.result | info、warn | timbre、ok、failed、失敗があれば error（最初の名前） |
 | typing-sound | clock.stalled | warn | elapsed_ms、advance_ms、state |
 | typing-sound | clock.recovered | info | elapsed_ms、advance_ms、state |
-| typing-sound | devicechange | info | state、output_latency |
+| typing-sound | devicechange | info | state、output_latency（Web Audio のとき） |
+| typing-sound | native.load | info、warn | timbre、ok、failed。本体が素材を読み込んだ結果（R22。Rust が書く。warn は読めないものがあったとき） |
+| typing-sound | native.output-opened | info | sample_rate、channels、buffer_frames（最初のコールバックの長さ。取れなければ null）、reason（first-key、after-setting-off、after-error、after-device-change）。機器の名前は書かない（R22。Rust が書く） |
+| typing-sound | native.output-closed | info | reason（setting-off、output-error、device-changed）（R22。Rust が書く） |
+| typing-sound | native.output-error | warn | error（cpal の誤りの種類の名前。DeviceNotAvailable、StreamInvalidated など。メッセージは書かない）（R22。Rust が書く） |
+| typing-sound | native.device-changed | info | reopen（開き直すか。出力を開いてから 1 秒以内は false）（R22。Rust が書く） |
+| typing-sound | native.open-failed | warn | error（誤りの種類の名前。NoDevice など）。画面は次の鳴らす要求の失敗で Web Audio に切り替える（R22。Rust が書く） |
+| typing-sound | native.fallback | warn | reason（load-failed、play-failed）、error（Error の name）、error_kind（本体のコマンドの失敗の種類。なければ null）、timbre。ネイティブから Web Audio に切り替えたとき。1 回だけ（R22。画面が書く） |
+
+Rust が書く行（native.*）は、同じ source と event を 1 分に 10 件までにしてある（出力のエラーが続いても、ログを埋めない）。機器の名前、本文、ファイルのパスは書かない。鳴らすキーごとには書かない。
 
 時計の止まりの疑いは、鳴らすキーのとき、state が running で、前に見たときから 500 ms 以上たっているのに、currentTime の進みがその経過の 4 分の 1 に満たなければ、warn を 1 回書く。止まりが続く間は書かず、進むようになったら clock.recovered を書く。state が running でなくなったとき（resume のあとを含む）は、比べ直しの基準を取り直す。記録だけで、AudioContext の作り直しはしない。壁の時計には、既存の `now`（`performance.now`）を使う。スリープ中に進まないので、復帰直後を止まりと見違えにくい。
 
@@ -152,7 +163,8 @@ tauri-plugin-log（Rust の `log` crate と、JavaScript 向けの `@tauri-apps/
 | bridge.<コマンド名> | DocumentBridge のコマンドの往復。名前はメソッド名のスネークケース（saveDocument は bridge.save_document）。引数と戻り値は読まない。数えないのは、appendLog 自身（ログを書くたびに区間が増えないように）、ファイルや画像を選ぶダイアログ、通知の購読、窓の操作。saveSession は、読んでから書くので 2 つのコマンドの合計。メモリ bridge（e2e）も同じ名前で数える |
 | document.save | 保存（書き込みの要求から、結果を状態に反映するまで。別名保存は、ダイアログのあと） |
 | document.draft-write | 草稿の書き込み（writeDraft の往復のみ。順番待ちは含めない） |
-| sound.start-delay | タイピング音。鳴らすキーを受け取ってから、source.start を呼ぶ直前まで（player の now の差。keydown のイベントの時刻ではなく、player が受け取った時刻から） |
+| sound.start-delay | タイピング音。鳴らすキーを受け取ってから、source.start を呼ぶ直前まで（player の now の差。keydown のイベントの時刻ではなく、player が受け取った時刻から）。R22: ネイティブのときは、同じ起点から、本体へ鳴らす要求を出す直前まで（名前と起点は同じ） |
+| sound.native.roundtrip | R22。ネイティブのタイピング音。鳴らす要求を出してから、本体が受け取って返事をするまでの往復（画面の側の計測。成功した往復だけ） |
 
 ### まとめの行
 
@@ -224,6 +236,22 @@ R16 の実装は、ログがオンの間、窓が見えている限り requestAn
 
 限界: Playwright の chromium で値が出ることは確かめた（音は --mute-audio で出ない）。Playwright の WebKit で getOutputTimestamp が返ることは、計画の段階で、音を鳴らさずに確かめてある（この Run では再確認していない）。実機の WKWebView で、この値が聞こえる遅れを反映するかは未確認。150 ms は、実機のデータなしで決めた値。
 
+### ネイティブの音の計測（R22）
+
+タイピング音を本体から鳴らす（ADR-008）ので、WebKit の出力ではなく、受け渡しと本体の出力を計測する。ログが有効の間だけ動き、無効の間は何も数えない（Rust の側は、エンジンが 1 秒ごとにログの有効を見て、数えるかを切り替える。時刻の読み取りだけで、確保も鍵もない）。1 分ごとに、その間に 1 回でも起きた区間ごとに 1 行（source は perf。形は上の「まとめの行」と同じ。p50_ms と p95_ms は同じバケツの上端、slow は 0）。
+
+| 区間 | 始まりと終わり | 書く側 |
+| --- | --- | --- |
+| sound.native.roundtrip | 画面が鳴らす要求を出してから、返事が来るまで（往復） | 画面（ctx.perf） |
+| sound.native.handoff | 画面が頼んだ時刻（UNIX 時間のミリ秒を要求に添える）から、本体が受け取るまで（一方向。同じマシンの壁の時計。WKWebView の時刻は 1 ms 単位） | Rust |
+| sound.native.mix-start | 本体が受け取ってから、出力のコールバックがその音を混ぜ始めるまで | Rust |
+| sound.native.os-latency | OS が知らせる、出力のコールバックから再生されるまでの遅れ（cpal の OutputCallbackInfo。音が鳴っているコールバックだけ） | Rust |
+
+- Rust が書く 3 つの区間は、本体のスレッドが 60 秒ごとに書く（ログが有効なら。タイマーが 1 秒ごとなので、実際の間隔は 60 から 61 秒）。窓が隠れても止まらない。
+- 実機の遅れの診断: sound.native.handoff が正常（数 ms）なのに、sound.native.mix-start の行が出なくなる、または sound.native.os-latency が大きくなるなら、出力の側（本体のスレッド、OS、機器）。sound.native.roundtrip と sound.native.handoff が大きいなら、画面から本体への受け渡し。native.output-opened の buffer_frames と sample_rate から、出力のバッファの長さ（ms）が分かる。
+- Q1（ADR-008）で、検証用のビルドの本物の窓で、往復の中央値 1 ms、p95 2 から 3 ms、最大 3 から 5 ms を測った（debug ビルド。出力は音を出さない偽物）。sound.native.mix-start と sound.native.os-latency の実機の値は、使い始めてから確かめる（未確認）。
+- ネイティブから Web Audio に切り替えたあとは、これらの区間は出ず（本体が鳴らさないので）、これまでの sound.start-delay、output.latency に戻る。
+
 ### R14 の注記の修正
 
 - N1: ロガーが、data に suppressed を足すとき、渡された項目が 20 あると 21 項目になり、Rust 側の上限（20）を超えていた。足す分を 1 項目残して切る（渡された項目は 19 まで。残りの 1 つが suppressed）。
@@ -232,6 +260,8 @@ R16 の実装は、ログがオンの間、窓が見えている限り requestAn
 ### 手で直す手段（設定のオフとオン）
 
 設定のタイピング音をオフにすると、AudioContext を閉じる（context.closed、reason は setting-off）。オンにして最初に鳴らすキーで、作り直す（context.created、reason は after-setting-off）。素材のバイト列は取り直さず、デコードだけを、新しい AudioContext でやり直す。拡張が state から外れたことで見分ける（文書を開き直したときの state の作り直しでは、拡張が残るので閉じない）。音色と音量の切り替えでは、作り直さない。最初の AudioContext の context.created の reason は first-key、外から閉じられた AudioContext を作り直したときは after-closed。自動の回復（しばらく打たなかったら作り直す、など）は、この ADR の範囲ではない。
+
+R22: ネイティブのタイピング音（ADR-008）のときも、設定のオフで出力を閉じ（native.output-closed、reason は setting-off）、オンにして最初に鳴らすキーで開き直す（native.output-opened、reason は after-setting-off）。素材は本体へ渡し直す（画面が持つバイト列は取り直さない）。
 
 ### ログの読み方
 
@@ -275,6 +305,7 @@ jq -c 'select(.event=="output.latency" or .event=="output.latency-high")' app.lo
 
 - 実機の Tauri の窓（WKWebView）で、計測の行が app.log に書かれること（Rust の書き込みは cargo test、Web UI の記録はメモリ bridge で確かめた間接の確認）。
 - 実機の WKWebView で、getOutputTimestamp の値が聞こえる遅れを反映するか。設定のオフとオンの作り直しで、遅れが消えるか。
+- R22: 実機の本体の出力で、sound.native.mix-start と sound.native.os-latency の値と、native.output-opened の buffer_frames。ネイティブにして、何日も使ったあとの遅れが消えるか。
 - WKWebView で performance.memory が使えるか（使えなければ heap_used_mb は null）。
 - 実機での、計測のオンによる入力の処理時間の増加。
 - 実機の Tauri の窓（WKWebView）での、R20 の前後の CPU と電池の変化（操作がない間に rAF が止まること自体は、Web UI の e2e と単体テストで確かめた）。

@@ -75,6 +75,8 @@ export {
   type PluginManifest,
   type PluginPerf,
   type MenuTarget,
+  type NativeSound,
+  type NativeSoundRequest,
   type PanelItem,
   type PluginTier,
   type RadioOption,
