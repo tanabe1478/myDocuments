@@ -126,8 +126,9 @@ describe('src/logging/ (the logger of the host)', () => {
   it('the typing sound gets the logger as ctx.log from the host (the registry), not by importing it', () => {
     const index = strip(read('src/features/typing-sound/index.ts'));
     expect(index).toContain('log: ctx.log');
-    const player = strip(read('src/features/typing-sound/player.ts'));
-    expect(player).not.toMatch(/\bawait\b[^;]*\blog\b|logging/);
+    // ログを書くのは、鳴らし手（native.ts）。logging/ を import せず、await の途中でログを書く形にもしない（鳴らす経路にログの書き込みを入れない）。
+    const output = strip(read('src/features/typing-sound/native.ts'));
+    expect(output).not.toMatch(/\bawait\b[^;]*\blog\b|logging/);
   });
 });
 

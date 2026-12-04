@@ -326,7 +326,8 @@ async fn append_log(entries: serde_json::Value, log: State<'_, LogState>) -> Res
 }
 
 /// タイピング音の素材（WAV を base64 にしたもの）を、選んでいる音色について 1 度だけ受け取り、メモリに置く（出力は開かない。ADR-008）。
-/// 読めた数を返す。1 つも読めなければエラー（画面は Web Audio に切り替える）。
+/// 読めた数を返す。1 つも読めない素材ならエラー（画面はログに書くだけで、Web Audio には切り替えない）。
+/// 音のスレッドが止まっていて渡せなかったときは、素材を本体が持ったまま成功を返す（開き直すときに渡し直す）。
 #[tauri::command]
 async fn typing_sound_load(timbre: String, sounds: Vec<String>, state: State<'_, typing_sound::TypingSound>) -> Result<usize, CommandError> {
     let timbre = typing_sound::Timbre::parse(&timbre).ok_or_else(|| CommandError::new(ErrorKind::InvalidInput, "unknown timbre"))?;
@@ -341,8 +342,9 @@ async fn typing_sound_load(timbre: String, sounds: Vec<String>, state: State<'_,
     Ok(outcome.ok)
 }
 
-/// 鳴らすキーの要求を出す。待たずに戻る（鳴らすかどうか、どの素材か、揺れは、スレッドが決める）。出力を開けなかったときは、
-/// 次の呼び出しから失敗を返し、画面が Web Audio に切り替える。`sent_at` は、画面が頼んだ時刻（UNIX 時間のミリ秒。計測用）。
+/// 鳴らすキーの要求を出す。待たずに戻る（鳴らすかどうか、どの素材か、揺れは、スレッドが決める）。出力を開けない、スレッドが止まっている、
+/// などの失敗では、エラーを返さない（ログに書き、間をあけて、あとのキーで開き直す。Web Audio には切り替えない）。素材がまだないときだけエラー。
+/// `sent_at` は、画面が頼んだ時刻（UNIX 時間のミリ秒。計測用）。
 #[tauri::command]
 async fn typing_sound_key(kind: String, volume: String, timbre: String, sent_at: Option<f64>, state: State<'_, typing_sound::TypingSound>) -> Result<(), CommandError> {
     let received = std::time::Instant::now();
@@ -351,7 +353,7 @@ async fn typing_sound_key(kind: String, volume: String, timbre: String, sent_at:
     let kind = typing_sound::Kind::parse(&kind).ok_or_else(|| invalid("unknown kind"))?;
     let volume = typing_sound::Volume::parse(&volume).ok_or_else(|| invalid("unknown volume"))?;
     let timbre = typing_sound::Timbre::parse(&timbre).ok_or_else(|| invalid("unknown timbre"))?;
-    state.key(kind, volume, timbre, handoff, received)
+    state.key(kind, volume, timbre, handoff, received).map(|_| ())
 }
 
 /// タイピング音の設定がオフになった。出力を閉じて、素材を捨てる（待たない）。

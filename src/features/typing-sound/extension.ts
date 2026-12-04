@@ -2,7 +2,7 @@ import { Facet, type Extension } from '@codemirror/state';
 import { ViewPlugin, type EditorView, type ViewUpdate } from '@codemirror/view';
 import type { NativeSound } from '../../plugin-api';
 import type { TypingSoundOutput } from './native';
-import { DEFAULT_TIMBRE, DEFAULT_VOLUME, type TypingSoundTimbre, type TypingSoundVolume } from './player';
+import { DEFAULT_TIMBRE, DEFAULT_VOLUME, type TypingSoundTimbre, type TypingSoundVolume } from './settings';
 
 /** 音量の設定の値を、エディタの state に持たせる（音量の設定は別の登録で、値が変わると差し替わる）。 */
 export const volumeFacet = Facet.define<TypingSoundVolume, TypingSoundVolume>({
@@ -22,9 +22,9 @@ const activeFacet = Facet.define<true, boolean>({ combine: (values) => values.le
  * keydown は preventDefault せず、止めもしない。ほかの keydown の処理（リストの継続の Enter など、先に処理して止めるもの）に
  * 隠れないよう、CodeMirror の処理の連鎖ではなく、エディタの外枠の capture 段階で受ける（本文の中のイベントだけ数える）。
  * 拡張が入るのは、設定がオンのときだけ。入った時点で、選んでいる音色の素材の読み込みを始める。音色が変わったら、新しい音色の素材を読み込む。
- * 設定がオフになって拡張が外れたときは、AudioContext を閉じる（player.release。R16）。次にオンにして最初に鳴らすときに作り直す。
+ * 設定がオフになって拡張が外れたときは、本体の出力を閉じて素材を捨てる（player.release）。次にオンにしたとき、素材を渡し直す。
  * 文書を開き直したとき（state の作り直し）や、エディタを片付けるときは、拡張が state に残っているので閉じない。
- * native は、本体が貸すネイティブの音（ADR-008。ない環境では undefined）。拡張が入るとき、素材の読み込みの前に、鳴らし手に結びつける。
+ * native は、本体が貸すネイティブの音（ADR-008。ない環境では undefined。そのときは何もしない）。拡張が入るとき、素材の読み込みの前に、鳴らし手に結びつける。
  */
 export function typingSoundExtension(player: TypingSoundOutput, native?: NativeSound): Extension {
   const plugin = ViewPlugin.define((view: EditorView) => {
@@ -38,7 +38,7 @@ export function typingSoundExtension(player: TypingSoundOutput, native?: NativeS
     };
     view.dom.addEventListener('keydown', onKeyDown, true);
     try {
-      player.bindNative?.(native);
+      player.bindNative(native);
       player.prepare(view.state.facet(timbreFacet));
     } catch {
       // 読み込みを始められなくても、入力は妨げない。

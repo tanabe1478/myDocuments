@@ -38,10 +38,12 @@ const SCROLL_SPEED_PX_PER_SEC = 2400;
 
 /**
  * 計測専用（--open-sidebar、--typing-sound）: ページを開く前に、保存済みの設定（左サイドバーを開く、タイピング音をオン）を seed として渡す。
+ * タイピング音をオンにするときは、ネイティブの音の代わり（記録するだけ。seed の nativeSound）も持たせる。持たせないと、部品は何もしない
+ * （鳴らす経路は本体だけ。ADR-008）ので、画面の側の負荷（鳴らすキーの判定と、本体へ頼む呼び出し）を測れない。
  * アプリのコードは変えない。seedPrefs が null なら何も渡さない（既定の状態）。
  */
 function seedScript(prefs) {
-  window.__E2E_SEED__ = { ...(window.__E2E_SEED__ ?? {}), preferences: prefs };
+  window.__E2E_SEED__ = { ...(window.__E2E_SEED__ ?? {}), preferences: prefs, ...(prefs.typingSound ? { nativeSound: {} } : {}) };
 }
 
 async function newPage(browser, url, injectDelayMs = 0, seedPrefs = null) {
@@ -254,7 +256,8 @@ function pushStats(items, id, group, samples, extra = {}) {
  * opts: { browsers, fixtures, quick, log, injectInputDelayMs }
  * injectInputDelayMs: 計測専用。全 keydown に足すビジーウェイト（ms）。検出の確認に使う（docs/perf-baseline.md）。
  * seedPrefs: 計測専用（--open-sidebar、--typing-sound）。保存済みの設定として渡す値（例: { sidebarOpen: true }、{ typingSound: true }）。
- *   左サイドバーを開いた状態（部品のパネルが見えている）や、タイピング音をオンにした状態で計測する。null は既定の状態。
+ *   左サイドバーを開いた状態（部品のパネルが見えている）や、タイピング音をオンにした状態（記録するだけの偽のネイティブの音つき）で計測する。
+ *   null は既定の状態。
  */
 export async function measureWeb({ browsers, fixtures, quick, log, injectInputDelayMs = 0, seedPrefs = null }) {
   const plan = webPlan(quick);

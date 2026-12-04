@@ -8,6 +8,8 @@ R16（2026-11-11）で、「性能の計測」の節を足した。実機で、�
 
 R22（2026-12-01）で、タイピング音を本体（Rust）から鳴らすようにした（docs/decision-008-native-typing-sound.md）。出力の出来事（開いた、閉じた、エラー、機器の切り替え、Web Audio への切り替え）の行と、受け渡しの計測を足した（下の表と「ネイティブの音の計測（R22）」）。
 
+R23（2026-12-01）で、タイピング音から Web Audio の再生を取り除いた（docs/decision-008-native-typing-sound.md の「R23: 控えをやめた」）。下の表から、Web Audio の出来事（context.created、context.closed、context.statechange、output.latency、output.latency-high、resume.requested、resume.result、decode.result、clock.stalled、clock.recovered、devicechange、native.fallback）を取り除いた。新しい出来事は、native.unavailable、native.load-failed、native.play-failed、native.thread-stopped、native.recovered（失敗の始まりと戻り）。R14、R16、R22 の節のうち、これらの出来事を説明している部分は、当時の記述として残してあり、実装はなくなった（該当の節に注記した）。
+
 R20（2026-11-11）で、R16 の画面の止まり（frames）の見張りを、操作のあと 1 秒だけに変えた（下の「性能の計測（R16）」の「画面の止まり」と「R20: 見張りを操作のあとだけにした」）。
 
 ## Context
@@ -78,27 +80,22 @@ app.log が 1 MiB 以上なら、書く前に app.log.1 へ移す（既存の ap
 | app | clock-jump | warn | jump_seconds、elapsed_seconds、visibility。10 秒ごとに時刻を見て、予定より 30 秒以上進んでいたとき（スリープからの復帰の目印。窓が隠れてタイマーが間引かれたときも出るので visibility を添える。有効の間だけ動く） |
 | document | open-failed、save-failed、save-as-failed、draft-write-failed | error | op、error、kind |
 | plugin | stopped | error | id、reason。部品が止められたとき（例外、時間切れ、不正なメッセージ。解除は含めない） |
-| typing-sound | context.created | info | sample_rate、base_latency、output_latency、state、reason（R16。first-key、after-setting-off、after-closed） |
-| typing-sound | context.closed | info | reason（setting-off、dispose）、from（閉じる前の state）、current_time（R16） |
-| typing-sound | output.latency | info | estimate_ms、timestamp_age_ms、base_latency_ms、output_latency_ms、state。1 分に 1 回まで（R16） |
-| typing-sound | output.latency-high | warn | 上と同じ項目と threshold_ms。見積もりが 150 ms を超えたとき、続く間は 1 分に 1 回まで（R16） |
-| typing-sound | context.statechange | info | from、to、current_time |
-| typing-sound | resume.requested | info | state、skipped。running でないキーで resume を頼んだとき。状態が続く間は、最初の 1 回と、以後 5 秒に 1 回 |
-| typing-sound | resume.result | info、warn | ok、state、失敗なら error（名前）。成功しても state が running でないことがあるので、state を残す |
 | typing-sound | fetch.failed | warn | timbre、status（HTTP の状態。なければ null）、error |
-| typing-sound | decode.result | info、warn | timbre、ok、failed、失敗があれば error（最初の名前） |
-| typing-sound | clock.stalled | warn | elapsed_ms、advance_ms、state |
-| typing-sound | clock.recovered | info | elapsed_ms、advance_ms、state |
-| typing-sound | devicechange | info | state、output_latency（Web Audio のとき） |
 | typing-sound | native.load | info、warn | timbre、ok、failed。本体が素材を読み込んだ結果（R22。Rust が書く。warn は読めないものがあったとき） |
 | typing-sound | native.output-opened | info | sample_rate、channels、buffer_frames（最初のコールバックの長さ。取れなければ null）、reason（first-key、after-setting-off、after-error、after-device-change）。機器の名前は書かない（R22。Rust が書く） |
 | typing-sound | native.output-closed | info | reason（setting-off、output-error、device-changed）（R22。Rust が書く） |
-| typing-sound | native.output-error | warn | error（cpal の誤りの種類の名前。DeviceNotAvailable、StreamInvalidated など。メッセージは書かない）（R22。Rust が書く） |
+| typing-sound | native.output-error | warn | error（cpal の誤りの種類の名前。DeviceNotAvailable、StreamInvalidated など。メッセージは書かない）。出力が壊れた失敗の始まりに 1 度だけ（続けての失敗は書かない）（R22。R23 で、始まりだけにした。Rust が書く） |
 | typing-sound | native.device-changed | info | reopen（開き直すか。出力を開いてから 1 秒以内は false）（R22。Rust が書く） |
-| typing-sound | native.open-failed | warn | error（誤りの種類の名前。NoDevice など）。画面は次の鳴らす要求の失敗で Web Audio に切り替える（R22。Rust が書く） |
-| typing-sound | native.fallback | warn | reason（load-failed、play-failed）、error（Error の name）、error_kind（本体のコマンドの失敗の種類。なければ null）、timbre。ネイティブから Web Audio に切り替えたとき。1 回だけ（R22。画面が書く） |
+| typing-sound | native.open-failed | warn | error（誤りの種類の名前。NoDevice など）。出力を開けない失敗の始まりに 1 度だけ。間をあけて、あとのキーで開き直す。Web Audio には切り替えない（R22。R23 で変えた。Rust が書く） |
+| typing-sound | native.thread-stopped | warn | reason（ended、spawn-failed）。本体の音のスレッドが止まった（パニックなど）失敗の始まりに 1 度だけ。次に開き直すときに、スレッドを作り直す（R23。Rust が書く） |
+| typing-sound | native.recovered | info | what（output、thread、load、play）、attempts（試した回数。失敗の数 + 成功した 1 回）、load のとき timbre。失敗が続いたあと、戻ったとき 1 度だけ（R23。output と thread は Rust が、load と play は画面が書く） |
+| typing-sound | native.load-failed | warn | timbre、error（Error の name）、error_kind（本体のコマンドの失敗の種類。なければ null）。本体が素材を読めなかった失敗の始まりに 1 度だけ。Web Audio には切り替えない（R23。画面が書く） |
+| typing-sound | native.play-failed | warn | error、error_kind。鳴らす要求の呼び出しが失敗し始めたとき 1 度だけ（続けての失敗は書かない）（R23。画面が書く） |
+| typing-sound | native.unavailable | info | （項目なし）。ネイティブの音がない環境（Web のビルド、偽のネイティブなしの e2e）で、設定がオンになったとき 1 度だけ。素材は取らず、鳴らさない（R23。画面が書く） |
 
-Rust が書く行（native.*）は、同じ source と event を 1 分に 10 件までにしてある（出力のエラーが続いても、ログを埋めない）。機器の名前、本文、ファイルのパスは書かない。鳴らすキーごとには書かない。
+Rust が書く行（native.*）は、同じ source と event を 1 分に 10 件までにしてある（出力のエラーが続いても、ログを埋めない）。R23 から、失敗は始まりの 1 行と戻りの 1 行だけを書く（待っている間のキーは何も書かない）。機器の名前、本文、ファイルのパスは書かない。鳴らすキーごとには書かない。
+
+R23: 時計の止まりの疑い（clock.stalled、clock.recovered）の検査は、Web Audio とともになくなった。以下は R14 当時の記述。
 
 時計の止まりの疑いは、鳴らすキーのとき、state が running で、前に見たときから 500 ms 以上たっているのに、currentTime の進みがその経過の 4 分の 1 に満たなければ、warn を 1 回書く。止まりが続く間は書かず、進むようになったら clock.recovered を書く。state が running でなくなったとき（resume のあとを含む）は、比べ直しの基準を取り直す。記録だけで、AudioContext の作り直しはしない。壁の時計には、既存の `now`（`performance.now`）を使う。スリープ中に進まないので、復帰直後を止まりと見違えにくい。
 
@@ -110,7 +107,9 @@ jq -c 'select(.level != "info")' ~/Library/Logs/io.github.tanabe1478.immersive-m
 jq -c 'select(.source == "typing-sound")' app.log
 ```
 
-タイピング音が鳴らなくなったときは、まず `context.statechange`（running のあとに suspended や interrupted があるか）、`resume.result`（ok でも state が running に戻らないか）、`clock.stalled`（running のまま時計が止まったか）、`fetch.failed` と `decode.result`（素材が読めたか）の順に見る。
+タイピング音が鳴らなくなったときは、R23 から、次の順に見る。native.unavailable（ネイティブがない環境か。ブラウザでは鳴らない）、fetch.failed と native.load-failed（素材が読めたか）、native.open-failed と native.output-error（出力を開けない、壊れたか。理由の名前）、native.thread-stopped（音のスレッドが止まったか）、native.recovered（戻ったか。attempts が試した回数）、native.output-opened（開いたか。理由）、native.play-failed（鳴らす要求の呼び出しが失敗していないか）。
+
+R14 当時の順（Web Audio）: context.statechange、resume.result、clock.stalled、fetch.failed と decode.result。これらの出来事は、R23 でなくなった。
 
 ### 部品がロガーを使う形
 
@@ -137,8 +136,8 @@ tauri-plugin-log（Rust の `log` crate と、JavaScript 向けの `@tauri-apps/
 ## 確かめたこと
 
 - Rust の単体テスト（一時ディレクトリだけに書く）: 追記、時刻の整形（うるう日、年の境）、1 MiB での移し替えと 2 世代、検査で捨てる項目、無効の間は書かない、書けない場所でも Err にならない、有効になったときの起動の行、パニックのフック（既定のフックも呼ばれる）、許可の作り（capabilities と生成物）。
-- TypeScript の単体テスト: ロガーのまとめ、上限、回数の制限、ホームのパスの置き換え、無効の間は何もしないこと、切り替えの順序、例外・visibilitychange・時計の飛び、タイピング音の各記録（偽の AudioContext）、文書の失敗の記録、部品の停止、architecture（コマンドの呼び出しはブリッジだけ、依存なし、隔離した部品に口がない）。
-- e2e（chromium と chromium-windows）: 既定では appendLog が 1 回も呼ばれないこと、設定の節とオン・オフ、起動と例外と visibilitychange と時計の飛び（Playwright の clock）、文書の失敗、部品の停止、本文の目印とパスが出ないこと、タイピング音の各記録（本物の AudioContext に、時計を止められる包みを被せる）。メモリ bridge が、ネイティブ側の代わりに、渡された値を window.__mdeE2E.logging に残す。
+- TypeScript の単体テスト: ロガーのまとめ、上限、回数の制限、ホームのパスの置き換え、無効の間は何もしないこと、切り替えの順序、例外・visibilitychange・時計の飛び、タイピング音の各記録（R14 では偽の AudioContext。R23 で偽のネイティブの音に変えた）、文書の失敗の記録、部品の停止、architecture（コマンドの呼び出しはブリッジだけ、依存なし、隔離した部品に口がない）。
+- e2e（chromium と chromium-windows）: 既定では appendLog が 1 回も呼ばれないこと、設定の節とオン・オフ、起動と例外と visibilitychange と時計の飛び（Playwright の clock）、文書の失敗、部品の停止、本文の目印とパスが出ないこと、タイピング音の各記録（R14 では本物の AudioContext に、時計を止められる包みを被せた。R23 で、seed の nativeSound の偽のネイティブに変えた: native.unavailable、native.load-failed、native.play-failed と native.recovered、成功の間は何も書かないこと）。メモリ bridge が、ネイティブ側の代わりに、渡された値を window.__mdeE2E.logging に残す。
 
 ## 性能の計測（R16）
 
@@ -226,6 +225,8 @@ R16 の実装は、ログがオンの間、窓が見えている限り requestAn
 
 ### 音の遅れの見積もり
 
+R23: この節の出力の遅れの見積もり（output.latency、output.latency-high）は、Web Audio とともになくなった。以下は R16 当時の記述。ネイティブの出力の遅れは、sound.native.os-latency と sound.native.mix-start で見る。
+
 タイピング音の遅れは、文字の表示とは別に、AudioContext の出力側で起きていると疑っている。確かめる手がかりとして、鳴らすキーのとき、`getOutputTimestamp()` があれば、1 秒に 1 回まで読む。
 
 - estimate_ms: `(currentTime - contextTime) * 1000`。AudioContext が描いている位置と、いま出力されている位置の差。
@@ -250,7 +251,7 @@ R16 の実装は、ログがオンの間、窓が見えている限り requestAn
 - Rust が書く 3 つの区間は、本体のスレッドが 60 秒ごとに書く（ログが有効なら。タイマーが 1 秒ごとなので、実際の間隔は 60 から 61 秒）。窓が隠れても止まらない。
 - 実機の遅れの診断: sound.native.handoff が正常（数 ms）なのに、sound.native.mix-start の行が出なくなる、または sound.native.os-latency が大きくなるなら、出力の側（本体のスレッド、OS、機器）。sound.native.roundtrip と sound.native.handoff が大きいなら、画面から本体への受け渡し。native.output-opened の buffer_frames と sample_rate から、出力のバッファの長さ（ms）が分かる。
 - Q1（ADR-008）で、検証用のビルドの本物の窓で、往復の中央値 1 ms、p95 2 から 3 ms、最大 3 から 5 ms を測った（debug ビルド。出力は音を出さない偽物）。sound.native.mix-start と sound.native.os-latency の実機の値は、使い始めてから確かめる（未確認）。
-- ネイティブから Web Audio に切り替えたあとは、これらの区間は出ず（本体が鳴らさないので）、これまでの sound.start-delay、output.latency に戻る。
+- R23 で、Web Audio の控えはなくなった。ネイティブが失敗しているあいだは、本体の区間（sound.native.handoff、mix-start、os-latency）は出ない（鳴らさないので）。sound.start-delay と sound.native.roundtrip は画面の側の計測で、鳴らす要求を出している間は数える。
 
 ### R14 の注記の修正
 
@@ -258,6 +259,8 @@ R16 の実装は、ログがオンの間、窓が見えている限り requestAn
 - N2: 時計の止まりの検査のログの書き込みが source.start より前にあった。検査（currentTime の読み取りと比較）は今のままで、ログの書き込みだけを、source.start のあとに回した（鳴らさずに戻る場合も、戻る前に書く）。
 
 ### 手で直す手段（設定のオフとオン）
+
+R23: AudioContext の作り直しは、なくなった。設定のオフとオンは、本体の出力を閉じて素材を捨て、失敗の待ちも消して、すぐ試し直す（下の R22 の段落のとおり）。以下の最初の段落は R14、R16 当時の記述。
 
 設定のタイピング音をオフにすると、AudioContext を閉じる（context.closed、reason は setting-off）。オンにして最初に鳴らすキーで、作り直す（context.created、reason は after-setting-off）。素材のバイト列は取り直さず、デコードだけを、新しい AudioContext でやり直す。拡張が state から外れたことで見分ける（文書を開き直したときの state の作り直しでは、拡張が残るので閉じない）。音色と音量の切り替えでは、作り直さない。最初の AudioContext の context.created の reason は first-key、外から閉じられた AudioContext を作り直したときは after-closed。自動の回復（しばらく打たなかったら作り直す、など）は、この ADR の範囲ではない。
 
@@ -283,10 +286,10 @@ python3 -c "import json,sys,collections as c; d=c.defaultdict(list); [d[e['event
 jq -c 'select(.source=="perf-slow")' app.log
 jq -r 'select(.event=="gauges") | "\(.t[11:16]) dom=\(.data.dom_nodes) heap=\(.data.heap_used_mb) lines=\(.data.doc_lines)"' app.log
 jq -r 'select(.event=="frames") | "\(.t[11:16]) stalls=\(.data.stalls)/\(.data.frames) max=\(.data.max_ms)"' app.log
-jq -c 'select(.event=="output.latency" or .event=="output.latency-high")' app.log
+jq -c 'select(.event=="sound.native.os-latency" or .event=="sound.native.mix-start")' app.log
 ```
 
-見る順番: 時間がたつにつれて、どの区間の p95 と max が伸びるか。伸びるのが入力の区間（input.*）なら本文の処理、bridge.* なら Rust との往復、markdown.* なら見た目の組み立て。dom_nodes と heap_used_mb が増え続けていないか。frames の stalls が増えていないか。入力の区間は伸びず、タイピング音の遅れだけがあるなら、output.latency の estimate_ms と clock.stalled を見る。
+見る順番: 時間がたつにつれて、どの区間の p95 と max が伸びるか。伸びるのが入力の区間（input.*）なら本文の処理、bridge.* なら Rust との往復、markdown.* なら見た目の組み立て。dom_nodes と heap_used_mb が増え続けていないか。frames の stalls が増えていないか。入力の区間は伸びず、タイピング音の遅れだけがあるなら、sound.native.handoff、sound.native.mix-start、sound.native.os-latency を見る（R16 当時は output.latency の estimate_ms と clock.stalled。R23 でなくなった）。
 
 ### やらないこと
 
@@ -298,7 +301,7 @@ jq -c 'select(.event=="output.latency" or .event=="output.latency-high")' app.lo
 ### この節で確かめたこと
 
 - 単体テスト: まとめの行の形と分布、50 ms の記録と上限、回数の制限に掛からないこと、区間の数の上限と other、量の推移、画面の止まり（操作のあとだけ見張ること、窓が隠れる間を含む。R20）、オフの間に時計もタイマーもリスナーも rAF も動かないこと、pagehide（src/logging/perf.test.ts）。各計測点（アダプターの入力、Markdown の装飾と表、documentFeed、controller と草稿、workerHost、ブリッジの包み）、ctx.perf（レジストリ）、音の区間と遅れの見積もりと warn、N1、N2、オフとオンでの作り直しと素材を取り直さないこと、architecture（段 2 に口がないこと、部品が logging を import しないこと）。
-- e2e（chromium と chromium-windows。tests/e2e/perf-log.spec.ts）: 既定では appendLog が 1 回も呼ばれないこと、各計測点の行、50 ms の warn、1 分のタイマー（偽の時計）、本文の目印とパスが出ないこと、sound.start-delay と output.latency（chromium は --mute-audio）、設定のオフとオンでの作り直しと素材を取り直さないこと、オンとオフの入力の処理時間の比較。
+- e2e（chromium と chromium-windows。tests/e2e/perf-log.spec.ts）: 既定では appendLog が 1 回も呼ばれないこと、各計測点の行、50 ms の warn、1 分のタイマー（偽の時計）、本文の目印とパスが出ないこと、sound.start-delay と sound.native.roundtrip（R23。偽のネイティブ。R16 では output.latency と、設定のオフとオンでの AudioContext の作り直しも見ていたが、なくなった。設定のオフとオンでの本体への受け渡しは typing-sound-native.spec.ts が見る）、オンとオフの入力の処理時間の比較。
 - verify Skill のシナリオ performance-log.json と performance-log-off.json。
 
 ### 未確認

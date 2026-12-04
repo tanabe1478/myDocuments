@@ -6,7 +6,7 @@ import { EditorState } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bundledPlugins } from '../../features';
-import { createPluginRegistry, ownsCaretScroll, skipCaretFollow, suspendReadingMargins } from '../../plugin-api';
+import { createPluginRegistry, ownsCaretScroll, skipCaretFollow, suspendReadingMargins, type NativeSound } from '../../plugin-api';
 import type { EditorAdapter } from '../EditorAdapter';
 import { createCodeMirrorAdapter } from './CodeMirrorAdapter';
 import { readingPositionExtension } from './readingPosition';
@@ -310,25 +310,35 @@ describe('bundled plugins together', () => {
     ]);
   });
 
-  it('applies the saved settings one by one in the registered order, as the app does at startup: a saved timbre typewriter fetches only the typewriter files (never the keyboard ones first)', () => {
+  it('applies the saved settings one by one in the registered order, as the app does at startup: a saved timbre typewriter fetches only the typewriter files (never the keyboard ones first), and hands them to the native sound once', async () => {
     const fetched: string[] = [];
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       fetched.push(url);
       return { ok: true, arrayBuffer: async () => new ArrayBuffer(8) };
     }));
-    vi.stubGlobal('AudioContext', undefined);
+    // 記録するだけのネイティブの音（ネイティブがないと、部品は素材を取らない。ADR-008）。
+    const loads: Array<{ set: string; count: number }> = [];
+    const plays: unknown[] = [];
+    const native: NativeSound = {
+      load: async (set, files) => void loads.push({ set, count: files.length }),
+      play: async (request) => void plays.push(request),
+      release: async () => {},
+    };
     try {
       const own = createPluginRegistry(bundledPlugins);
-      const own1 = createCodeMirrorAdapter(own.editorExtensions);
+      const own1 = createCodeMirrorAdapter(own.editorExtensions, { openExternalUrl: () => {}, isMacPlatform: () => false, nativeSound: native });
       own1.mount(host);
       const saved: Record<string, unknown> = { typingSound: true, typingSoundTimbre: 'typewriter', typingSoundVolume: 'high' };
       for (const extension of own.editorExtensions) own1.setPluginSetting(extension.settingKey, saved[extension.settingKey] ?? own.settings.find((s) => s.key === extension.settingKey)?.defaultValue);
       expect(fetched).toHaveLength(8);
       expect(fetched.every((url) => /typewriter-[1-8]/.test(url))).toBe(true);
+      await vi.waitFor(() => expect(loads).toEqual([{ set: 'typewriter', count: 8 }]));
       // 実行中に音色を戻すと、そのときキーボードの素材を読む。
       own1.setPluginSetting('typingSoundTimbre', 'keyboard');
       expect(fetched).toHaveLength(18);
       expect(fetched.slice(8).every((url) => /keypress-\d{3}/.test(url))).toBe(true);
+      await vi.waitFor(() => expect(loads).toEqual([{ set: 'typewriter', count: 8 }, { set: 'keyboard', count: 10 }]));
+      expect(plays).toEqual([]);
       own1.destroy();
       own.dispose();
     } finally {

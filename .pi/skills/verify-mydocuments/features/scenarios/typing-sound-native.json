@@ -1,36 +1,168 @@
 {
-  "seed": {
-    "files": { "/docs/sound.md": { "text": "- 一つ目" } },
-    "openPath": "/docs/sound.md",
-    "nativeSound": {},
-    "preferences": { "theme": "light", "autoHideChrome": false, "typingSound": true, "typingSoundVolume": "high" }
+ "seed": {
+  "files": {
+   "/docs/sound.md": {
+    "text": "- 一つ目"
+   }
   },
-  "steps": [
-    { "press": "ControlOrMeta+o" },
-    { "expect": { "testId": "doc-title", "equals": "sound.md" } },
-    { "expect": { "eval": "window.__mdeE2E.nativeSound.loads.length", "equals": 1, "timeout": 4000 }, "note": "ネイティブの音がある構成（Tauri の窓と同じ）。オンで起動すると、選んでいる音色の素材を 1 度だけ本体へ渡す（記録するだけの代わり）" },
-    { "expect": { "eval": "window.__mdeE2E.nativeSound.loads[0].set", "equals": "keyboard" } },
-    { "expect": { "eval": "window.__mdeE2E.nativeSound.loads[0].sizes.length", "equals": 10 }, "note": "キーボードの素材 10 個" },
-    { "expect": { "eval": "window.__mdeE2ETypingSound.contexts", "equals": 0 }, "note": "Web Audio（控え）は使わない: AudioContext を作らない" },
-    { "click": ".cm-content" },
-    { "press": "ControlOrMeta+End" },
-    { "press": "a" },
-    { "press": "Enter" },
-    { "press": "ArrowLeft" },
-    { "press": "ControlOrMeta+a" },
-    { "expect": { "eval": "window.__mdeE2E.nativeSound.plays.map((p) => [p.kind, p.volume, p.set])", "equals": [["key", "high", "keyboard"], ["enter", "high", "keyboard"]], "timeout": 4000 }, "note": "鳴らすキー（a と Enter）だけ、種類と音量と音色を頼む。移動とショートカットは頼まない。間引きと素材の選び方は本体（Rust）の側" },
-    { "expect": { "eval": "window.__mdeE2ETypingSound.decoded", "equals": 0 }, "note": "素材のデコードもない（Web Audio を通さない）" },
-    { "expect": { "eval": "window.__mdeE2E.nativeSound.loads.length", "equals": 1 }, "note": "素材は渡し直さない" },
-    { "screenshot": "native-typing" },
-    { "press": "ControlOrMeta+," },
-    { "uncheck": { "panel": true, "role": "checkbox", "name": "タイピング音" } },
-    { "expect": { "eval": "window.__mdeE2E.nativeSound.releases", "equals": 1, "timeout": 4000 }, "note": "オフにすると、本体に出力を閉じて素材を捨てるよう頼む" },
-    { "press": "Escape" },
-    { "click": ".cm-content" },
-    { "press": "b" },
-    { "expect": { "eval": "window.__mdeE2E.nativeSound.plays.length", "equals": 2 }, "note": "オフの間は何も頼まない" },
-    { "press": "ControlOrMeta+," },
-    { "check": { "panel": true, "role": "checkbox", "name": "タイピング音" } },
-    { "expect": { "eval": "window.__mdeE2E.nativeSound.loads.length", "equals": 2, "timeout": 4000 }, "note": "オンに戻すと、素材を渡し直す" }
-  ]
+  "openPath": "/docs/sound.md",
+  "nativeSound": {},
+  "preferences": {
+   "theme": "light",
+   "autoHideChrome": false,
+   "typingSound": true,
+   "typingSoundVolume": "high"
+  }
+ },
+ "steps": [
+  {
+   "press": "ControlOrMeta+o"
+  },
+  {
+   "expect": {
+    "testId": "doc-title",
+    "equals": "sound.md"
+   }
+  },
+  {
+   "expect": {
+    "eval": "window.__mdeE2E.nativeSound.loads.length",
+    "equals": 1,
+    "timeout": 4000
+   },
+   "note": "ネイティブの音がある構成（Tauri の窓と同じ）。オンで起動すると、選んでいる音色の素材を 1 度だけ本体へ渡す（記録するだけの代わり）"
+  },
+  {
+   "expect": {
+    "eval": "window.__mdeE2E.nativeSound.loads[0].set",
+    "equals": "keyboard"
+   }
+  },
+  {
+   "expect": {
+    "eval": "window.__mdeE2E.nativeSound.loads[0].sizes.length",
+    "equals": 10
+   },
+   "note": "キーボードの素材 10 個"
+  },
+  {
+   "expect": {
+    "eval": "window.__mdeE2ETypingSound",
+    "equals": {
+     "fetches": 1,
+     "fetchedTimbres": [
+      "keyboard"
+     ],
+     "unavailable": 0
+    }
+   },
+   "note": "素材の fetch は 1 度。Web Audio は使わず、控えもない（AudioContext を作らない）"
+  },
+  {
+   "click": ".cm-content"
+  },
+  {
+   "press": "ControlOrMeta+End"
+  },
+  {
+   "press": "a"
+  },
+  {
+   "press": "Enter"
+  },
+  {
+   "press": "ArrowLeft"
+  },
+  {
+   "press": "ControlOrMeta+a"
+  },
+  {
+   "expect": {
+    "eval": "window.__mdeE2E.nativeSound.plays.map((p) => [p.kind, p.volume, p.set])",
+    "equals": [
+     [
+      "key",
+      "high",
+      "keyboard"
+     ],
+     [
+      "enter",
+      "high",
+      "keyboard"
+     ]
+    ],
+    "timeout": 4000
+   },
+   "note": "鳴らすキー（a と Enter）だけ、種類と音量と音色を頼む。移動とショートカットは頼まない。間引きと素材の選び方は本体（Rust）の側"
+  },
+  {
+   "expect": {
+    "eval": "typeof window.__mdeE2ETypingSound.decoded",
+    "equals": "undefined"
+   },
+   "note": "素材のデコードの数え方もない（Web Audio を通さない）"
+  },
+  {
+   "expect": {
+    "eval": "window.__mdeE2E.nativeSound.loads.length",
+    "equals": 1
+   },
+   "note": "素材は渡し直さない"
+  },
+  {
+   "screenshot": "native-typing"
+  },
+  {
+   "press": "ControlOrMeta+,"
+  },
+  {
+   "uncheck": {
+    "panel": true,
+    "role": "checkbox",
+    "name": "タイピング音"
+   }
+  },
+  {
+   "expect": {
+    "eval": "window.__mdeE2E.nativeSound.releases",
+    "equals": 1,
+    "timeout": 4000
+   },
+   "note": "オフにすると、本体に出力を閉じて素材を捨てるよう頼む"
+  },
+  {
+   "press": "Escape"
+  },
+  {
+   "click": ".cm-content"
+  },
+  {
+   "press": "b"
+  },
+  {
+   "expect": {
+    "eval": "window.__mdeE2E.nativeSound.plays.length",
+    "equals": 2
+   },
+   "note": "オフの間は何も頼まない"
+  },
+  {
+   "press": "ControlOrMeta+,"
+  },
+  {
+   "check": {
+    "panel": true,
+    "role": "checkbox",
+    "name": "タイピング音"
+   }
+  },
+  {
+   "expect": {
+    "eval": "window.__mdeE2E.nativeSound.loads.length",
+    "equals": 2,
+    "timeout": 4000
+   },
+   "note": "オンに戻すと、素材を渡し直す"
+  }
+ ]
 }

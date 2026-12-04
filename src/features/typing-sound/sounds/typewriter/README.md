@@ -45,4 +45,4 @@
 
 ## 鳴らし方
 
-素材のファイルは、鳴り始めの位置を飛ばすために変えない。再生側（src/features/typing-sound/player.ts と onset.ts）が、デコードしたあと、素材ごとに「振幅が最大値の 10% を最初に超える点の 2 ms 前」を求め、そこから鳴らす。大きさは、キーボードと同じ音量の段階でそろうよう、音色ごとの gain（player.ts の TIMBRE_GAIN）を掛ける。
+素材のファイルは、鳴り始めの位置を飛ばすために変えない。再生側（本体の Rust。src-tauri/src/typing_sound.rs）が、読み込んだあと、素材ごとに「振幅が最大値の 10% を最初に超える点の 2 ms 前」を求め、そこから鳴らす。大きさは、キーボードと同じ音量の段階でそろうよう、音色ごとの gain（typing_sound.rs の TIMBRE_GAIN_TYPEWRITER）を掛ける。

@@ -4,7 +4,8 @@ import { docTitle, launch, test, utf8 } from './helpers';
 // R14（ADR-007）: アプリのログ基盤。設定「診断」の「ログを記録する」（既定はオフ）で有効にしたときだけ、本体のロガーが DocumentBridge の
 // appendLog へ、まとめて（1 秒ごと）渡す。メモリ bridge は、ネイティブ側（Rust の app.log）の代わりに、有効の間の行を
 // window.__mdeE2E.logging に残す。実際の app.log への書き込み（Rust）は、src-tauri の cargo test が見る。この spec は、本体側（Web UI）だけ。
-// Playwright の chromium は --mute-audio で起動するので、実際の音は出ない。タイピング音の記録は、本物の AudioContext に、時計を止められる包みを被せて確かめる。
+// タイピング音は、本体のネイティブの音だけで鳴らす（ADR-008。Web Audio の記録は R23 でなくなった）。ここでは、seed の nativeSound（記録するだけの偽物）を
+// 持たせて、画面の側が書く記録（ネイティブがない、素材を渡せない、読み込みの失敗、鳴らす要求の失敗の始まりと戻り）を確かめる。本体（Rust）が書く記録は cargo test が見る。
 
 const DOC = '/Users/e2e-user/Documents/secret-folder/diary.md';
 const MARKER = 'BODY-MARKER-7f3c9a';
@@ -41,7 +42,7 @@ async function openDoc(page: Page): Promise<void> {
 
 test.describe('既定はオフ (Q2)', () => {
   test('何をしても appendLog は 1 回も呼ばれない（保存、例外、visibilitychange、部品の停止、タイピング音を含む）', async ({ page }) => {
-    await launchWith(page, { preferences: { typingSound: true }, isolated: { plugins: ['e2e-activate-throws'] } }, 'はじめ');
+    await launchWith(page, { nativeSound: {}, preferences: { typingSound: true }, isolated: { plugins: ['e2e-activate-throws'] } }, 'はじめ');
     await openDoc(page);
     await page.locator('.cm-content').click();
     await page.keyboard.press('ControlOrMeta+End');
@@ -64,8 +65,9 @@ test.describe('既定はオフ (Q2)', () => {
     expect(await entries(page)).toEqual([]);
     // ネイティブ側へは、オフが伝わっているだけ。
     expect(await setLoggingCalls(page)).toEqual([false]);
-    // タイピング音自体は動いている（ログが、音の動作を止めていない）。
-    expect(await page.evaluate(() => (window as unknown as { __mdeE2ETypingSound: { contexts: number } }).__mdeE2ETypingSound.contexts)).toBe(1);
+    // タイピング音自体は動いている（ログが、音の動作を止めていない）。素材を渡し、打ったキーの分だけ鳴らす要求を出している。
+    expect(await page.evaluate(() => window.__mdeE2E!.nativeSound!.loads.length)).toBe(1);
+    expect(await page.evaluate(() => window.__mdeE2E!.nativeSound!.plays.length)).toBeGreaterThan(5);
   });
 });
 
@@ -284,7 +286,7 @@ test.describe('本体の記録 (Q4)', () => {
 
 test.describe('本文とパスは書かない (Q2)', () => {
   test('本文に打った目印と、開いたファイルのパスが、どの記録にも出ない', async ({ page }) => {
-    await launchWith(page, { preferences: { appLog: true, typingSound: true }, isolated: { plugins: ['e2e-activate-throws'] } }, 'はじめ');
+    await launchWith(page, { nativeSound: {}, preferences: { appLog: true, typingSound: true }, isolated: { plugins: ['e2e-activate-throws'] } }, 'はじめ');
     await expect.poll(() => setLoggingCalls(page)).toEqual([true]);
     await openDoc(page);
     await page.locator('.cm-content').click();
@@ -317,197 +319,147 @@ test.describe('本文とパスは書かない (Q2)', () => {
 
 // ---- タイピング音（Q3） ----
 
-/** 本物の AudioContext に被せる包み。currentTime を止められ、作った AudioContext を取り出せる（ページを開く前に入れる）。 */
-async function wrapAudioContext(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    const w = window as unknown as { AudioContext: typeof AudioContext; __audioContexts: AudioContext[]; __audioFrozen: boolean; __audioFrozenAt: number | undefined };
-    const Real = w.AudioContext;
-    w.__audioContexts = [];
-    w.__audioFrozen = false;
-    class Wrapped extends Real {
-      constructor(options?: AudioContextOptions) {
-        super(options);
-        w.__audioContexts.push(this);
-      }
-      get currentTime(): number {
-        if (!w.__audioFrozen) {
-          w.__audioFrozenAt = undefined;
-          return super.currentTime;
-        }
-        w.__audioFrozenAt ??= super.currentTime;
-        return w.__audioFrozenAt;
-      }
-    }
-    w.AudioContext = Wrapped;
-  });
-}
-
 const sound = (page: Page, event: string) => named(page, 'typing-sound', event);
 const soundEvents = async (page: Page) => (await entries(page)).filter((e) => e.source === 'typing-sound');
-
-/** 最初の鳴らすキーで AudioContext を作り、デコードが終わるまで待つ。 */
-async function warmUp(page: Page): Promise<void> {
-  await page.locator('.cm-content').click();
-  await page.keyboard.press('ControlOrMeta+End');
-  await page.keyboard.press('x');
-  await expect.poll(async () => (await sound(page, 'decode.result')).length, { timeout: 8000 }).toBe(1);
+const nativeRecord = (page: Page) => page.evaluate(() => ({ ...window.__mdeE2E!.nativeSound! }));
+/** Web Audio が使われていないことの見張り（ページを開く前に入れる）。AudioContext が作られたら数える。 */
+async function countAudioContexts(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const w = window as unknown as Record<string, unknown> & { __audioCreated: number };
+    w.__audioCreated = 0;
+    for (const name of ['AudioContext', 'webkitAudioContext']) {
+      const Real = w[name] as (new (...args: unknown[]) => unknown) | undefined;
+      if (!Real) continue;
+      w[name] = function (...args: unknown[]) {
+        w.__audioCreated += 1;
+        return new Real(...args);
+      };
+    }
+  });
 }
+const audioCreated = (page: Page) => page.evaluate(() => (window as unknown as { __audioCreated: number }).__audioCreated);
 
 test.describe('タイピング音の記録 (Q3)', () => {
-  test('AudioContext を作ったこと（sampleRate、遅延、state）とデコードの結果（音色、成功と失敗の数）を記録する', async ({ page }) => {
-    await wrapAudioContext(page);
+  test('ネイティブがない環境（偽のネイティブを seed で持たせない）では、設定がオンでも素材を取らず鳴らさず、native.unavailable を 1 度だけ書く', async ({ page }) => {
+    await countAudioContexts(page);
+    const wavs: string[] = [];
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname.endsWith('.wav')) wavs.push(request.url());
+    });
     await launchWith(page, { preferences: { appLog: true, typingSound: true } });
     await expect.poll(() => setLoggingCalls(page)).toEqual([true]);
-    // 設定がオンでも、AudioContext は最初の鳴らすキーまで作らない（記録もない）。
-    await page.waitForTimeout(300);
-    expect(await sound(page, 'context.created')).toEqual([]);
-    await warmUp(page);
-    await expect.poll(async () => (await sound(page, 'context.created')).length).toBe(1);
-    const [created] = await sound(page, 'context.created');
-    expect(created!.level).toBe('info');
-    expect(created!.data.sample_rate).toBeGreaterThan(8000);
-    expect(created!.data.base_latency === null || typeof created!.data.base_latency === 'number').toBe(true);
-    expect(created!.data.output_latency === null || typeof created!.data.output_latency === 'number').toBe(true);
-    expect(['running', 'suspended']).toContain(created!.data.state);
-    const [decoded] = await sound(page, 'decode.result');
-    expect(decoded).toMatchObject({ level: 'info', data: { timbre: 'keyboard', ok: 10, failed: 0 } });
-    // 鳴らすキーごとには書かない: 20 キー押しても、増えるのは状態が変わったときだけ。
-    const before = (await soundEvents(page)).length;
+    await seen(page, 'typing-sound', 'native.unavailable');
+    const [unavailable] = await sound(page, 'native.unavailable');
+    expect(unavailable).toMatchObject({ level: 'info', source: 'typing-sound', event: 'native.unavailable' });
+    // 打っても、鳴らさず、素材も取らず、AudioContext も作らず、記録も増えない（1 度だけ）。
+    await page.locator('.cm-content').click();
+    await page.keyboard.press('ControlOrMeta+End');
+    for (let i = 0; i < 10; i++) {
+      await page.waitForTimeout(40);
+      await page.keyboard.press('a');
+    }
+    await page.waitForTimeout(1500);
+    expect(await sound(page, 'native.unavailable')).toHaveLength(1);
+    expect((await soundEvents(page)).map((e) => e.event)).toEqual(['native.unavailable']);
+    expect(wavs).toEqual([]);
+    expect(await audioCreated(page)).toBe(0);
+    expect(await page.evaluate(() => window.__mdeE2E!.nativeSound)).toBeNull();
+    expect(await page.evaluate(() => window.__mdeE2E!.editor!.getText())).toBe('aaaaaaaaaa');
+  });
+
+  test('ネイティブがある環境では、成功した間は何も書かない（鳴らすキーごとにも書かない）。Web Audio の記録（context.created など）はない', async ({ page }) => {
+    await countAudioContexts(page);
+    await launchWith(page, { nativeSound: {}, preferences: { appLog: true, typingSound: true } });
+    await expect.poll(() => setLoggingCalls(page)).toEqual([true]);
+    await expect.poll(async () => (await nativeRecord(page)).loads.length).toBe(1);
+    await page.locator('.cm-content').click();
+    await page.keyboard.press('ControlOrMeta+End');
     for (let i = 0; i < 20; i++) {
       await page.waitForTimeout(40);
       await page.keyboard.press('a');
     }
     await page.waitForTimeout(1500);
-    const added = (await soundEvents(page)).slice(before).map((e) => e.event);
-    // R16: 出力の遅れの見積もり（output.latency）は、1 分に 1 回だけ増える（鳴らすキーごとではない）。
-    expect(added.filter((e) => !['context.statechange', 'resume.requested', 'resume.result', 'output.latency'].includes(e))).toEqual([]);
-    expect(added.filter((e) => e === 'output.latency').length).toBeLessThanOrEqual(1);
-    expect(added.length).toBeLessThan(6);
-    // 音の要求は、従来どおり出ている。
-    expect(await page.evaluate(() => (window as unknown as { __mdeE2ETypingSound: { requests: unknown[] } }).__mdeE2ETypingSound.requests.length)).toBeGreaterThan(5);
+    expect((await nativeRecord(page)).plays).toHaveLength(20);
+    expect(await soundEvents(page)).toEqual([]);
+    expect(await audioCreated(page)).toBe(0);
   });
 
-  test('statechange（前と後の状態、currentTime）と、resume を頼んだこととその結果を記録する', async ({ page }) => {
-    await wrapAudioContext(page);
-    await launchWith(page, { preferences: { appLog: true, typingSound: true } });
-    await expect.poll(() => setLoggingCalls(page)).toEqual([true]);
-    await warmUp(page);
-    await page.keyboard.press('a');
-    await expect.poll(() => page.evaluate(() => (window as unknown as { __audioContexts: AudioContext[] }).__audioContexts[0]!.state)).toBe('running');
-    // 窓が裏に回った（スリープなど）ことの模擬: suspend() で state を変える。
-    await page.evaluate(() => (window as unknown as { __audioContexts: AudioContext[] }).__audioContexts[0]!.suspend());
-    await page.waitForTimeout(100);
-    await page.keyboard.press('b');
-    await expect.poll(async () => (await sound(page, 'resume.result')).length, { timeout: 8000 }).toBeGreaterThan(0);
-    const changes = await sound(page, 'context.statechange');
-    const toSuspended = changes.find((e) => e.data.to === 'suspended');
-    expect(toSuspended).toMatchObject({ level: 'info', data: { from: 'running', to: 'suspended' } });
-    expect(typeof toSuspended!.data.current_time).toBe('number');
-    expect(changes.some((e) => e.data.from === 'suspended' && e.data.to === 'running')).toBe(true);
-    const [request] = await sound(page, 'resume.requested');
-    expect(request!.data.state).toBe('suspended');
-    const [result] = await sound(page, 'resume.result');
-    expect(result).toMatchObject({ level: 'info', data: { ok: true } });
-  });
-
-  test('時計の止まりの疑い: state が running のまま currentTime が進まなければ 1 回だけ warn、進み始めたら info で回復を記録する（作り直しはしない）', async ({ page }) => {
-    await wrapAudioContext(page);
-    await launchWith(page, { preferences: { appLog: true, typingSound: true } });
-    await expect.poll(() => setLoggingCalls(page)).toEqual([true]);
-    await warmUp(page);
-    const contexts = () => page.evaluate(() => (window as unknown as { __mdeE2ETypingSound: { contexts: number } }).__mdeE2ETypingSound.contexts);
-    // 正常: 基準を取って、500ms 以上あけて 2 回押しても、止まりとは見ない。
-    await page.waitForTimeout(100);
-    await page.keyboard.press('a');
-    await page.waitForTimeout(650);
-    await page.keyboard.press('b');
-    expect(await sound(page, 'clock.stalled')).toEqual([]);
-
-    // 止める。state は running のまま。
-    await page.evaluate(() => {
-      const w = window as unknown as { __audioContexts: AudioContext[]; __audioFrozen: boolean };
-      w.__audioFrozen = true;
-      void w.__audioContexts[0]!.currentTime; // 止めた値を、この時点で決める
-    });
-    expect(await page.evaluate(() => (window as unknown as { __audioContexts: AudioContext[] }).__audioContexts[0]!.state)).toBe('running');
-    await page.waitForTimeout(700);
-    await page.keyboard.press('c');
-    await expect.poll(async () => (await sound(page, 'clock.stalled')).length).toBe(1);
-    const [stalled] = await sound(page, 'clock.stalled');
-    expect(stalled).toMatchObject({ level: 'warn', data: { state: 'running' } });
-    expect(stalled!.data.elapsed_ms).toBeGreaterThanOrEqual(500);
-    expect(stalled!.data.advance_ms).toBeLessThan((stalled!.data.elapsed_ms as number) / 4);
-
-    // 続く間は、もう記録しない。
-    await page.waitForTimeout(700);
-    await page.keyboard.press('d');
-    await page.waitForTimeout(700);
-    await page.keyboard.press('e');
-    expect((await sound(page, 'clock.stalled')).length).toBe(1);
-    expect(await sound(page, 'clock.recovered')).toEqual([]);
-
-    // 進み始めたら、回復を 1 回。
-    await page.evaluate(() => ((window as unknown as { __audioFrozen: boolean }).__audioFrozen = false));
-    await page.waitForTimeout(700);
-    await page.keyboard.press('f');
-    await expect.poll(async () => (await sound(page, 'clock.recovered')).length).toBe(1);
-    const [recovered] = await sound(page, 'clock.recovered');
-    expect(recovered).toMatchObject({ level: 'info', data: { state: 'running' } });
-    expect(recovered!.data.advance_ms).toBeGreaterThanOrEqual((recovered!.data.elapsed_ms as number) / 4);
-    // 記録だけで、AudioContext は作り直していない。
-    expect(await contexts()).toBe(1);
-  });
-
-  test('素材の読み込みの失敗（音色と HTTP の状態）と、デコードの失敗（成功と失敗の数）を記録する', async ({ page }) => {
+  test('素材の読み込みの失敗（音色と HTTP の状態）を記録する。本体へは何も渡さず、鳴らす要求も出さない', async ({ page }) => {
     await page.route('**/*.wav', (route) => route.fulfill({ status: 404, body: 'not found' }));
-    await launchWith(page, { preferences: { appLog: true, typingSound: true } });
+    await launchWith(page, { nativeSound: {}, preferences: { appLog: true, typingSound: true } });
     await expect.poll(() => setLoggingCalls(page)).toEqual([true]);
     await seen(page, 'typing-sound', 'fetch.failed');
     const [failed] = await sound(page, 'fetch.failed');
     expect(failed).toMatchObject({ level: 'warn', data: { timbre: 'keyboard', status: 404, error: 'SoundHttpError' } });
     // 本文のログに、素材の URL もメッセージも出ない。
     expect(JSON.stringify(failed)).not.toMatch(/\.wav|assets|not found/);
-  });
-
-  test('デコードできない素材（200 で壊れたデータ）は、デコードの結果の warn に、失敗の数とエラーの名前で記録する', async ({ page }) => {
-    await page.route('**/*.wav', (route) => route.fulfill({ status: 200, contentType: 'audio/wav', body: Buffer.from('this is not audio data at all') }));
-    await launchWith(page, { preferences: { appLog: true, typingSound: true } });
-    await expect.poll(() => setLoggingCalls(page)).toEqual([true]);
     await page.locator('.cm-content').click();
     await page.keyboard.press('x');
-    await seen(page, 'typing-sound', 'decode.result');
-    const [result] = await sound(page, 'decode.result');
-    expect(result).toMatchObject({ level: 'warn', data: { timbre: 'keyboard', ok: 0, failed: 10 } });
-    expect(typeof result!.data.error).toBe('string');
+    expect(await nativeRecord(page)).toMatchObject({ loads: [], plays: [], releases: 0 });
   });
 
-  test('devicechange（イベントが使える環境だけ）を記録する', async ({ page }) => {
-    await wrapAudioContext(page);
-    await launchWith(page, { preferences: { appLog: true, typingSound: true } });
+  test('本体が素材を読めないとき（failLoad）は、native.load-failed を 1 度書く。Web Audio には切り替えない', async ({ page }) => {
+    await countAudioContexts(page);
+    await launchWith(page, { nativeSound: { failLoad: true }, preferences: { appLog: true, typingSound: true } });
     await expect.poll(() => setLoggingCalls(page)).toEqual([true]);
-    const available = await page.evaluate(() => typeof navigator.mediaDevices?.addEventListener === 'function');
-    test.skip(!available, 'この環境の navigator.mediaDevices は、イベントを送れない');
-    await warmUp(page);
-    await page.evaluate(() => navigator.mediaDevices.dispatchEvent(new Event('devicechange')));
-    await seen(page, 'typing-sound', 'devicechange');
-    const [change] = await sound(page, 'devicechange');
-    expect(change).toMatchObject({ level: 'info' });
-    expect(['running', 'suspended']).toContain(change!.data.state);
-  });
-
-  test('ログがオフなら、タイピング音は何も記録せず（appendLog は 0 回）、音の要求は同じように出る', async ({ page }) => {
-    await wrapAudioContext(page);
-    await launchWith(page, { preferences: { typingSound: true } });
+    await seen(page, 'typing-sound', 'native.load-failed');
+    const [failed] = await sound(page, 'native.load-failed');
+    expect(failed).toMatchObject({ level: 'warn', data: { timbre: 'keyboard', error: 'BridgeError', error_kind: 'invalid-input' } });
     await page.locator('.cm-content').click();
     await page.keyboard.press('ControlOrMeta+End');
-    await page.keyboard.press('x');
-    await expect.poll(() => page.evaluate(() => (window as unknown as { __mdeE2ETypingSound: { decoded: number } }).__mdeE2ETypingSound.decoded)).toBe(1);
-    await page.waitForTimeout(100);
+    for (let i = 0; i < 5; i++) {
+      await page.waitForTimeout(40);
+      await page.keyboard.press('a');
+    }
+    await page.waitForTimeout(1200);
+    expect(await sound(page, 'native.load-failed')).toHaveLength(1);
+    expect((await nativeRecord(page)).plays).toEqual([]);
+    expect(await audioCreated(page)).toBe(0);
+  });
+
+  test('鳴らす要求が失敗し続けても、始まりを 1 度だけ書く。戻ったら、何回目で戻ったかを 1 度書く', async ({ page }) => {
+    await countAudioContexts(page);
+    await launchWith(page, { nativeSound: {}, preferences: { appLog: true, typingSound: true } });
+    await expect.poll(() => setLoggingCalls(page)).toEqual([true]);
+    await expect.poll(async () => (await nativeRecord(page)).loads.length).toBe(1);
+    await page.locator('.cm-content').click();
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.evaluate(() => {
+      window.__mdeE2E!.nativeSound!.failPlay = true;
+    });
+    for (let i = 0; i < 3; i++) {
+      await page.waitForTimeout(40);
+      await page.keyboard.press('a');
+    }
+    await seen(page, 'typing-sound', 'native.play-failed');
+    await page.waitForTimeout(300);
+    expect(await sound(page, 'native.play-failed')).toHaveLength(1);
+    const [failed] = await sound(page, 'native.play-failed');
+    expect(failed).toMatchObject({ level: 'warn', data: { error: 'BridgeError', error_kind: 'io' } });
+    // 切り替えも、閉じるよう頼むこともしない。
+    expect((await nativeRecord(page)).releases).toBe(0);
+    await page.evaluate(() => {
+      window.__mdeE2E!.nativeSound!.failPlay = false;
+    });
+    await page.waitForTimeout(40);
+    await page.keyboard.press('b');
+    await seen(page, 'typing-sound', 'native.recovered');
+    const [recovered] = await sound(page, 'native.recovered');
+    expect(recovered).toMatchObject({ level: 'info', data: { what: 'play', attempts: 4 } });
+    expect((await nativeRecord(page)).plays).toHaveLength(1);
+    expect(await audioCreated(page)).toBe(0);
+  });
+
+  test('ログがオフなら、タイピング音は何も記録せず（appendLog は 0 回）、鳴らす要求は同じように出る', async ({ page }) => {
+    await launchWith(page, { nativeSound: {}, preferences: { typingSound: true } });
+    await page.locator('.cm-content').click();
+    await page.keyboard.press('ControlOrMeta+End');
+    await expect.poll(async () => (await nativeRecord(page)).loads.length).toBe(1);
     for (let i = 0; i < 5; i++) {
       await page.waitForTimeout(60);
       await page.keyboard.press('a');
     }
-    await expect.poll(() => page.evaluate(() => (window as unknown as { __mdeE2ETypingSound: { requests: unknown[] } }).__mdeE2ETypingSound.requests.length)).toBeGreaterThan(2);
+    await expect.poll(async () => (await nativeRecord(page)).plays.length).toBe(5);
     await page.waitForTimeout(1500);
     expect(await appendCalls(page)).toBe(0);
   });

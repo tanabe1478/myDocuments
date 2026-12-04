@@ -5,7 +5,7 @@
 //   node .pi/skills/verify-mydocuments/scripts/check-probe-absent.mjs --expect-present <file>   対照: 検証用のビルド（実行ファイル、またはその dist）には印が出ること
 // 打鍵音の WAV の数（18 個）と、元の録音が入らないことも検査する（R10）。
 // 印: __mdeIsolationProbe（検証用のコードの印）、isolation_probe_（記録用のネイティブのコマンド名）、__mdeE2EActionFixture（段 2 のテスト用の部品の印）、
-// __mdeE2ETypingSound（タイピング音の、e2e のビルドだけの音の要求の数え方の印。R9）。
+// __mdeE2ETypingSound（タイピング音の、e2e のビルドだけの、画面の側の動きの数え方の印。R9。R23 で、素材の fetch の数とネイティブがなかった回数だけになった）。
 // R8 で独自プロトコル plug: はなくなった。dist/plugin-host/relay.js は本番の dist にも出る（仲介のコード。srcdoc の仲介の iframe が読む）。
 // dist/plugin-host/ には relay.js だけがあり、検証用の probe-frame.js（VITE_ISOLATION_PROBE=1 のビルドだけ）は出ない。dist/plug/ も出ない。
 // dist のビルドは npm run build、実行ファイルは tauri.mjs build（--probe なし）。どちらも検証用のビルドをした後に、通常のビルドをし直してから使う。

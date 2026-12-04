@@ -85,22 +85,26 @@ describe('src/features/: what a bundled plugin may import', () => {
         'features/typing-sound/index.ts',
         'features/typing-sound/extension.ts',
         'features/typing-sound/keys.ts',
-        'features/typing-sound/player.ts',
-        'features/typing-sound/onset.ts',
+        'features/typing-sound/settings.ts',
         'features/typing-sound/sounds.ts',
         'features/typing-sound/e2eProbe.ts',
         'features/typing-sound/keys.test.ts',
-        'features/typing-sound/player.test.ts',
-        'features/typing-sound/onset.test.ts',
         'features/typing-sound/plugin.test.ts',
         'features/typing-sound/native.ts',
         'features/typing-sound/native.test.ts',
-        'features/typing-sound/nativeParity.test.ts',
       ]),
     );
+    // Web Audio の鳴らし方（R9 から R22 までの控え）は、R23 でなくなった。戻っていないこと（ファイルも、AudioContext の使用も）を確かめる。
+    const ownNames = own.map((f) => f.split('/').pop());
+    for (const gone of ['player.ts', 'player.test.ts', 'player.log.test.ts', 'player.perf.test.ts', 'onset.ts', 'onset.test.ts', 'nativeParity.test.ts']) {
+      expect(ownNames, gone).not.toContain(gone);
+    }
+    for (const f of files.filter((f) => isInside(f, path.join(FEATURES, 'typing-sound')) && !/\.test\./.test(f))) {
+      expect(readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, ''), rel(f)).not.toMatch(/AudioContext|decodeAudioData|createBufferSource|createGain/);
+    }
     // ネイティブの音（ADR-008）は、本体が貸す機能（plugin-api の NativeSound）だけを使う。bridge や platform は import しない。
-    expect(specifiers(path.join(FEATURES, 'typing-sound', 'native.ts')).sort()).toEqual(['../../plugin-api', './keys', './player']);
-    expect(specifiers(path.join(FEATURES, 'typing-sound', 'extension.ts'))).toEqual(expect.arrayContaining(['@codemirror/state', '@codemirror/view', './player']));
+    expect(specifiers(path.join(FEATURES, 'typing-sound', 'native.ts')).sort()).toEqual(['../../plugin-api', './keys', './settings']);
+    expect(specifiers(path.join(FEATURES, 'typing-sound', 'extension.ts'))).toEqual(expect.arrayContaining(['@codemirror/state', '@codemirror/view', './native', './settings']));
     // 素材は、自分のフォルダの sounds/ の中のものだけを、Vite の ?url で取り込む（キーボード 10 個、加工後のタイプライター 8 個）。
     // 元の録音（sounds/typewriter/original/）は import しない（dist に入れない）。
     const sounds = specifiers(path.join(FEATURES, 'typing-sound', 'sounds.ts'));

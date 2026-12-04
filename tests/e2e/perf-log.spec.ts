@@ -32,11 +32,7 @@ const appendCalls = (page: Page) => page.evaluate(() => window.__mdeE2E!.logging
 const setLoggingCalls = (page: Page) => page.evaluate(() => [...window.__mdeE2E!.logging.setLoggingCalls]);
 const flushPerf = (page: Page) => page.evaluate(() => (window as unknown as { __mdePerf: { flush(): void } }).__mdePerf.flush());
 const seen = (page: Page, source: string, event: string) => expect.poll(async () => (await named(page, source, event)).length, { timeout: 8000 }).toBeGreaterThan(0);
-const soundProbe = (page: Page) =>
-  page.evaluate(
-    () => (window as unknown as { __mdeE2ETypingSound: { fetches: number; contexts: number; decoded: number; requests: unknown[] } }).__mdeE2ETypingSound,
-  );
-
+const nativePlays = (page: Page) => page.evaluate(() => window.__mdeE2E!.nativeSound!.plays.length);
 async function launchWith(page: Page, seed: Parameters<typeof launch>[1] = {}, body = BODY): Promise<void> {
   await launch(page, { files: { [DOC]: utf8(body) }, openPath: DOC, ...seed, preferences: { theme: 'light', autoHideChrome: false, ...(seed.preferences as object) } });
   await page.keyboard.press('ControlOrMeta+o');
@@ -260,98 +256,53 @@ test.describe('本文とパスは書かない (Q4)', () => {
 });
 
 test.describe('タイピング音 (Q3)', () => {
-  /** 鳴る（要求が出る）まで、間引きを避けて 1 キーずつ押す。 */
-  async function pressUntilSound(page: Page, beforeRequests: number): Promise<void> {
+  // R23: 鳴らすのは本体（Rust）だけ。画面の側が測るのは、鳴らすキーを受け取ってから本体へ要求を出すまで（sound.start-delay）と、
+  // 要求を出してから返事までの往復（sound.native.roundtrip）。出力の遅れの見積もりや AudioContext の作り直しは、なくなった（Web Audio を使わない）。
+  // 設定のオフとオンで本体に閉じるよう頼むこと、素材を渡し直すことは、typing-sound-native.spec.ts が見る。
+
+  /** 鳴らす要求が出るまで、間引きを避けて 1 キーずつ押す。 */
+  async function pressUntilSound(page: Page, beforePlays: number): Promise<void> {
     await expect
       .poll(
         async () => {
           await page.waitForTimeout(60);
           await page.keyboard.press('a');
-          return (await soundProbe(page)).requests.length;
+          return nativePlays(page);
         },
         { timeout: 10_000 },
       )
-      .toBeGreaterThan(beforeRequests);
+      .toBeGreaterThan(beforePlays);
   }
 
-  test('キーから source.start までの区間（sound.start-delay）と、出力の遅れの見積もりが記録される', async ({ page }) => {
-    await launchWith(page, { preferences: { appLog: true, typingSound: true } });
+  test('キーから本体へ要求を出すまでの区間（sound.start-delay）と、本体への往復（sound.native.roundtrip）が記録される。Web Audio の記録はない', async ({ page }) => {
+    await launchWith(page, { nativeSound: {}, preferences: { appLog: true, typingSound: true } });
     await expect.poll(() => page.evaluate(() => window.__mdeE2E!.logging.enabled)).toBe(true);
+    await expect.poll(() => page.evaluate(() => window.__mdeE2E!.nativeSound!.loads.length)).toBe(1);
     await focusEnd(page);
     await pressUntilSound(page, 0);
-    await page.waitForTimeout(1100); // 出力の遅れを読む間隔（1 秒）
-    await pressUntilSound(page, (await soundProbe(page)).requests.length);
+    await pressUntilSound(page, await nativePlays(page));
     await flushPerf(page);
     await seen(page, 'perf', 'sound.start-delay');
     const [delay] = await named(page, 'perf', 'sound.start-delay');
     expect(delay!.data.count).toBeGreaterThanOrEqual(1);
-    expect(delay!.data.max_ms).toBeLessThan(50); // keydown から start までは同期の処理だけ
-    // Chromium は getOutputTimestamp を持つ。1 分に 1 回の info。
-    await seen(page, 'typing-sound', 'output.latency');
-    const latency = await named(page, 'typing-sound', 'output.latency');
-    expect(latency).toHaveLength(1);
-    expect(latency[0]!.level).toBe('info');
-    expect(Object.keys(latency[0]!.data)).toEqual(['estimate_ms', 'timestamp_age_ms', 'base_latency_ms', 'output_latency_ms', 'state']);
-    expect(typeof latency[0]!.data.estimate_ms).toBe('number');
-    // 見積もりが 150ms 以下なら、warn は出ない（この環境では、遅れは小さい）。
-    if ((latency[0]!.data.estimate_ms as number) <= 150) expect(await named(page, 'typing-sound', 'output.latency-high')).toEqual([]);
+    expect(delay!.data.max_ms).toBeLessThan(50); // 受け取ってから要求を出すまでは同期の処理だけ
+    await seen(page, 'perf', 'sound.native.roundtrip');
+    const [roundtrip] = await named(page, 'perf', 'sound.native.roundtrip');
+    expect(roundtrip!.data.count).toBeGreaterThanOrEqual(1);
+    // 出力の遅れの見積もりと AudioContext の記録は、なくなった。
+    const events = (await entries(page)).filter((e) => e.source === 'typing-sound').map((e) => e.event);
+    expect(events.filter((e) => /^(context\.|output\.latency|resume\.|clock\.|decode\.|devicechange|native\.fallback)/.test(e))).toEqual([]);
   });
 
-  test('設定のオフで AudioContext が閉じ、オンで作り直される。素材は取り直さず、デコードはやり直す。理由がログに残る', async ({ page }) => {
-    const wavRequests: string[] = [];
-    page.on('request', (request) => {
-      if (new URL(request.url()).pathname.endsWith('.wav')) wavRequests.push(path.basename(request.url()));
-    });
-    await launchWith(page, { preferences: { appLog: true, typingSound: true } });
-    await expect.poll(() => page.evaluate(() => window.__mdeE2E!.logging.enabled)).toBe(true);
+  test('ログがオフの間は、sound.start-delay も sound.native.roundtrip も数えない', async ({ page }) => {
+    await launchWith(page, { nativeSound: {}, preferences: { typingSound: true } });
+    await expect.poll(() => page.evaluate(() => window.__mdeE2E!.nativeSound!.loads.length)).toBe(1);
     await focusEnd(page);
     await pressUntilSound(page, 0);
-    const first = await soundProbe(page);
-    expect(first.contexts).toBe(1);
-    expect(first.fetches).toBe(1);
-    expect(first.decoded).toBe(1);
-    const wavsBefore = wavRequests.length;
-    expect(wavsBefore).toBeGreaterThan(0);
-
-    // オフ: AudioContext を閉じる（次のキーまで作り直さない）。
-    await page.keyboard.press('ControlOrMeta+,');
-    await expect(dialog(page)).toBeVisible();
-    await dialog(page).getByRole('checkbox', { name: 'タイピング音' }).uncheck();
-    await expect.poll(async () => (await named(page, 'typing-sound', 'context.closed')).length, { timeout: 8000 }).toBe(1);
-    const [closed] = await named(page, 'typing-sound', 'context.closed');
-    expect(closed).toMatchObject({ level: 'info', data: { reason: 'setting-off' } });
-    expect((await soundProbe(page)).contexts).toBe(1);
-    // オフの間は、キーを押しても鳴らず、作り直さない。
-    await page.keyboard.press('Escape');
-    await focusEnd(page);
-    const requestsWhileOff = (await soundProbe(page)).requests.length;
-    for (const key of ['b', 'c', 'd']) {
-      await page.waitForTimeout(60);
-      await page.keyboard.press(key);
-    }
-    expect((await soundProbe(page)).requests.length).toBe(requestsWhileOff);
-    expect((await soundProbe(page)).contexts).toBe(1);
-
-    // オン: 最初に鳴らすキーで作り直す。
-    await page.keyboard.press('ControlOrMeta+,');
-    await dialog(page).getByRole('checkbox', { name: 'タイピング音' }).check();
-    await page.keyboard.press('Escape');
-    await focusEnd(page);
-    await pressUntilSound(page, requestsWhileOff);
-    const again = await soundProbe(page);
-    expect(again.contexts).toBe(2);
-    expect(again.decoded).toBe(2);
-    // 素材のバイト列は取り直していない（fetch も、ネットワークの要求も増えない）。
-    expect(again.fetches).toBe(1);
-    expect(wavRequests.length).toBe(wavsBefore);
-    await expect.poll(async () => (await named(page, 'typing-sound', 'context.created')).length, { timeout: 8000 }).toBe(2);
-    expect((await named(page, 'typing-sound', 'context.created')).map((e) => e.data.reason)).toEqual(['first-key', 'after-setting-off']);
-    // 音色・音量の切り替えでは、作り直さない（今のまま）。
-    await page.keyboard.press('ControlOrMeta+,');
-    await dialog(page).getByTestId('settings-sound').getByRole('radio', { name: '大' }).check();
-    await page.keyboard.press('Escape');
-    expect((await soundProbe(page)).contexts).toBe(2);
-    expect((await named(page, 'typing-sound', 'context.closed')).length).toBe(1);
+    await flushPerf(page);
+    await page.waitForTimeout(1200);
+    expect(await entries(page)).toEqual([]);
+    expect(await appendCalls(page)).toBe(0);
   });
 });
 

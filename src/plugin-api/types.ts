@@ -233,14 +233,18 @@ export interface NativeSoundRequest {
 }
 
 /**
- * ネイティブの音（ADR-008）。WebKit の Web Audio を通さず、本体（Rust）が OS の音の仕組みで鳴らす。
- * 実装は本体（src/platform/）。無い環境（Web のビルド、e2e）では HostServices.nativeSound が undefined で、部品は自分の鳴らし方に戻る。
+ * ネイティブの音（ADR-008）。WebKit の Web Audio を通さず、本体（Rust）が OS の音の仕組みで鳴らす。鳴らす経路はこれだけで、控えはない。
+ * 実装は本体（src/platform/）。無い環境（Web のビルド、e2e で偽のネイティブを持たせないとき）では HostServices.nativeSound が undefined で、
+ * 部品は鳴らさない。
  * 段 3 だけに貸す（段 2 の部品には貸さない）。
  */
 export interface NativeSound {
   /** 素材の組（WAV のバイト列）を、名前をつけて本体へ渡す。本体が読み込んでメモリに置く（出力は開かない）。読めなければ reject。 */
   load(set: string, files: readonly ArrayBuffer[]): Promise<void>;
-  /** 鳴らす要求。待たなくてよい。本体が出力を開けなかった、内部で失敗した、素材がないときは reject（部品は自分の鳴らし方に切り替える）。 */
+  /**
+   * 鳴らす要求。待たなくてよい。素材がまだないときや、呼び出しそのものが失敗したときは reject する。出力を開けない、音のスレッドが止まった、
+   * などの失敗は、本体がログに書き、間をあけて、あとの要求で開き直す（reject しない。部品は切り替えない）。
+   */
   play(request: NativeSoundRequest): Promise<void>;
   /** もう鳴らさない（設定がオフ）。本体は出力を閉じて、素材を捨てる。 */
   release(): Promise<void>;

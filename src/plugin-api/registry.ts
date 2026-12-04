@@ -434,7 +434,7 @@ export function createPluginRegistry(plugins: readonly (Plugin | ActionPlugin)[]
       }
     },
     // ネイティブの音（ADR-008）。部品が止まったあと、素材を渡す、鳴らすは何もしない（resolve する）。閉じる（release）は、後片付けなので、止まったあとも通す。
-    // 本体の側の失敗（reject）は、部品に返す（部品が自分の鳴らし方に切り替えるための合図）。
+    // 本体の側の失敗（reject）は、部品に返す（部品が、ログに書くかを決める）。
     ...(env.nativeSound
       ? {
           nativeSound: {

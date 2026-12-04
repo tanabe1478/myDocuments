@@ -1,0 +1,136 @@
+{
+ "seed": {
+  "files": {
+   "/docs/sound.md": {
+    "text": "- 一つ目"
+   }
+  },
+  "openPath": "/docs/sound.md",
+  "preferences": {
+   "theme": "light",
+   "autoHideChrome": false,
+   "typingSound": true,
+   "appLog": true
+  }
+ },
+ "steps": [
+  {
+   "press": "ControlOrMeta+o"
+  },
+  {
+   "expect": {
+    "testId": "doc-title",
+    "equals": "sound.md"
+   }
+  },
+  {
+   "expect": {
+    "eval": "window.__mdeE2E.nativeSound",
+    "equals": null
+   },
+   "note": "偽のネイティブの音を seed で持たせない（ブラウザの Web のビルドと同じ）"
+  },
+  {
+   "expect": {
+    "eval": "window.__mdeE2ETypingSound.unavailable",
+    "timeout": 4000,
+    "equals": 1
+   },
+   "note": "設定がオンでも何もしない。数えるのは 1 度だけ"
+  },
+  {
+   "click": ".cm-content"
+  },
+  {
+   "press": "ControlOrMeta+End"
+  },
+  {
+   "press": "a"
+  },
+  {
+   "press": "b"
+  },
+  {
+   "press": "Enter"
+  },
+  {
+   "expect": {
+    "eval": "window.__mdeE2ETypingSound",
+    "equals": {
+     "fetches": 0,
+     "fetchedTimbres": [],
+     "unavailable": 1
+    }
+   },
+   "note": "素材を取らず、鳴らさない。キーを打っても増えない"
+  },
+  {
+   "expect": {
+    "eval": "window.__mdeE2E.editor.getText()",
+    "equals": "- 一つ目ab\n- "
+   },
+   "note": "入力した文字と、Enter でのリストの継続は変わらない"
+  },
+  {
+   "press": "ControlOrMeta+,"
+  },
+  {
+   "uncheck": {
+    "panel": true,
+    "role": "checkbox",
+    "name": "タイピング音"
+   }
+  },
+  {
+   "check": {
+    "panel": true,
+    "role": "checkbox",
+    "name": "タイピング音"
+   }
+  },
+  {
+   "check": {
+    "panel": true,
+    "role": "radio",
+    "name": "タイプライター"
+   }
+  },
+  {
+   "expect": {
+    "eval": "document.querySelector('[data-testid=settings-sound]').querySelector('input[name=typing-sound-timbre]:checked').value",
+    "equals": "typewriter"
+   },
+   "note": "設定の画面は、ネイティブがなくてもそのまま使える（隠さない）"
+  },
+  {
+   "expect": {
+    "eval": "(document.querySelector('[data-testid=settings-sound]').scrollIntoView({ block: 'end' }), true)",
+    "equals": true
+   }
+  },
+  {
+   "screenshot": "settings-typing-sound-unavailable"
+  },
+  {
+   "expect": {
+    "eval": "window.__mdeE2ETypingSound",
+    "equals": {
+     "fetches": 0,
+     "fetchedTimbres": [],
+     "unavailable": 1
+    }
+   },
+   "note": "オフとオン、音色の選び直しでも、素材を取らず、数えるのは 1 度のまま"
+  },
+  {
+   "expect": {
+    "eval": "window.__mdeE2E.logging.entries.filter((e) => e.source === 'typing-sound').map((e) => e.event)",
+    "timeout": 4000,
+    "equals": [
+     "native.unavailable"
+    ]
+   },
+   "note": "ログには native.unavailable が 1 度だけ（有効の間の行。渡されるまで 1 秒ほど）"
+  }
+ ]
+}

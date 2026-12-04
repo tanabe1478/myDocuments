@@ -26,4 +26,4 @@
 | keypress-019.wav | `9cdb32c0074eaa114f8740e80bdfc28b1b44b4c6789371e1ec872e185e92d49e` |
 | keypress-028.wav | `a324dd279d5422bc2328e49122cdd39d071faccaf109332602f6ede13686ada7` |
 
-選んだ理由: 32 個ある単発の打鍵音のうち、RMS が -34 dB から -30 dB の範囲に収まり、極端に小さいもの・大きいものを除いた 10 個。音量の差は、再生側の gain（src/features/typing-sound/player.ts）で吸収する。
+選んだ理由: 32 個ある単発の打鍵音のうち、RMS が -34 dB から -30 dB の範囲に収まり、極端に小さいもの・大きいものを除いた 10 個。音量の差は、再生側の gain（src-tauri/src/typing_sound.rs の音量の段階と音色の gain）で吸収する。

@@ -75,9 +75,10 @@ export interface E2ESeed {
   /** 部品の権限の、保存済みの決定（再読み込みをまたいで保たれた値があれば、そちらが先）。 */
   pluginPermissions?: PluginPermissionsFile;
   /**
-   * ネイティブの音（ADR-008）の代わり。書いたときだけ、bridge が nativeSound を持つ（既定はなし。部品は Web Audio で鳴らす）。
-   * 実際の音は出さず、渡された素材と鳴らす要求を state.nativeSound に記録する。failLoad と failPlay が true の間は、その呼び出しが失敗する
-   * （部品が Web Audio に切り替えることを確かめるため。テストが途中で書き換えてよい）。
+   * ネイティブの音（ADR-008）の代わり。書いたときだけ、bridge が nativeSound を持つ（既定はなし。なければ、タイピング音は設定がオンでも
+   * 素材を取らず、鳴らさず、ログに native.unavailable を 1 度書く）。実際の音は出さず、渡された素材と鳴らす要求を state.nativeSound に記録する。
+   * failLoad と failPlay が true の間は、その呼び出しが失敗する（失敗しても Web Audio に切り替えず、始まりだけをログに書くことを確かめるため。
+   * テストが途中で書き換えてよい）。
    */
   nativeSound?: { failLoad?: boolean; failPlay?: boolean };
 }

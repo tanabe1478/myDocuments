@@ -15,8 +15,9 @@
 //   --open-sidebar    計測専用: Web UI を、左サイドバーを開いた状態（部品のパネルが見えている）で計測する。既定は閉じた状態。
 //                      結果は perf/out/ に出し（perf/results/ には置かない）、mode.openSidebar に記録する。
 //   --typing-sound    計測専用: Web UI を、設定「タイピング音」をオンにした状態（保存済みの設定として渡す）で計測する。音量は既定（中）。既定はオフ。
-//                      結果は perf/out/ に出し（perf/results/ には置かない）、mode.typingSound に記録する。--browsers chromium と併せて使う
-//                      （Playwright の chromium は --mute-audio で起動する。webkit は音が出うるので、この選択肢では使わない）。
+//                      ネイティブの音は、記録するだけの偽物（メモリ bridge の seed nativeSound）を持たせる。測るのは、画面の側の負荷
+//                      （鳴らすキーの判定と、本体へ頼む呼び出し）だけで、実際の音（本体の Rust と出力）は含まない（鳴らす経路は本体だけで、Web Audio はない。ADR-008）。
+//                      音は出ないので、どのブラウザでも使える。結果は perf/out/ に出し（perf/results/ には置かない）、mode.typingSound に記録する。
 //   --datasets a,b     計測専用: Web UI の計測を、指定した文書（A〜D）に限る（例: --datasets C）。結果は perf/out/ に出し、mode.datasets に記録する。
 // 各 group は失敗しても他を続け、失敗した item は status: "failed" と reason を結果に残す。
 // 終了コード: 失敗した item があれば 1（結果 JSON は書く）。
@@ -42,10 +43,6 @@ if (!Number.isFinite(injectInputDelayMs) || injectInputDelayMs < 0) {
 }
 const openSidebar = args['open-sidebar'] === true;
 const typingSound = args['typing-sound'] === true;
-if (typingSound && browserList(args).includes('webkit')) {
-  console.error('--typing-sound は --browsers chromium と併せて使ってください（webkit は、実際に音が出うるので使わない）');
-  process.exit(2);
-}
 const seedPrefs = openSidebar || typingSound ? { ...(openSidebar ? { sidebarOpen: true } : {}), ...(typingSound ? { typingSound: true } : {}) } : null;
 const datasetIds = typeof args.datasets === 'string' ? args.datasets.split(',') : null;
 const only = typeof args.only === 'string' ? args.only.split(',') : null;

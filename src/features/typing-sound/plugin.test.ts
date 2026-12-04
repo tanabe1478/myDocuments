@@ -2,10 +2,11 @@
 import { Compartment, EditorState, Prec, type Extension } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createPluginRegistry, type CommandContext } from '../../plugin-api';
+import { createPluginRegistry, type CommandContext, type NativeSound, type NativeSoundRequest } from '../../plugin-api';
 import { TYPING_SOUND_SETTING_KEY, TYPING_SOUND_TIMBRE_SETTING_KEY, TYPING_SOUND_VOLUME_SETTING_KEY, typingSoundPlugin } from '.';
 import { timbreFacet, typingSoundExtension, volumeFacet } from './extension';
-import type { TypingSoundPlayer, TypingSoundTimbre, TypingSoundVolume } from './player';
+import type { TypingSoundOutput } from './native';
+import type { TypingSoundTimbre, TypingSoundVolume } from './settings';
 import { SOUND_URLS } from './sounds';
 
 const ENV = { textKind: 'markdown', openExternalUrl: () => {}, isMacPlatform: () => false } as const;
@@ -132,7 +133,8 @@ describe('typing-sound plugin registration', () => {
 /** 記録するだけの player。 */
 function spyPlayer() {
   const calls: Array<{ key: string; volume: TypingSoundVolume; timbre: TypingSoundTimbre; prevented: boolean }> = [];
-  const player: TypingSoundPlayer = {
+  const player: TypingSoundOutput = {
+    bindNative: vi.fn(),
     prepare: vi.fn(),
     handleKeyDown: vi.fn((e, volume, timbre) => {
       calls.push({ key: e.key, volume, timbre, prevented: (e as KeyboardEvent).defaultPrevented });
@@ -259,7 +261,8 @@ describe('the extension observes keydown in the body only', () => {
   });
 
   it('an exception from the player (or prepare) does not escape into the editor', () => {
-    const player: TypingSoundPlayer = {
+    const player: TypingSoundOutput = {
+      bindNative: () => {},
       prepare: () => {
         throw new Error('prepare');
       },
@@ -283,70 +286,84 @@ describe('the extension observes keydown in the body only', () => {
   });
 });
 
-describe('from the plugin: off means no fetch and no AudioContext', () => {
-  function stubAudio() {
-    const created: Array<{ close: ReturnType<typeof vi.fn>; args: unknown[] }> = [];
+describe('from the plugin: off means no fetch and no call to the native sound, and nothing is ever played with Web Audio', () => {
+  /** AudioContext は、作られたら数える（作られないことの確認用）。fetch は、素材の URL を数える。 */
+  function stubs() {
+    const audioCreated = vi.fn();
     class FakeAudioContext {
-      state = 'running';
-      destination = {};
-      close = vi.fn(async () => {
-        this.state = 'closed';
-      });
-      resume = vi.fn(async () => {});
-      decodeAudioData = vi.fn(async () => ({ duration: 0.25 }));
-      createGain = () => ({ gain: { value: 1 }, connect() {}, disconnect() {} });
-      createBufferSource = () => ({ buffer: null, playbackRate: { value: 1 }, onended: null, connect() {}, disconnect() {}, start() {} });
-      constructor(...args: unknown[]) {
-        this.args = args;
-        created.push(this);
+      constructor() {
+        audioCreated();
       }
-      args: unknown[];
     }
     const fetchMock = vi.fn(async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(100) }));
     vi.stubGlobal('AudioContext', FakeAudioContext);
+    vi.stubGlobal('webkitAudioContext', FakeAudioContext);
     vi.stubGlobal('fetch', fetchMock);
-    return { created, fetchMock };
+    return { audioCreated, fetchMock };
   }
 
-  const extensionFor = (r: ReturnType<typeof registry>, on: boolean) => r.editorExtensions.find((e) => e.settingKey === 'typingSound')?.create(on, ENV);
+  /** 記録するだけのネイティブの音。 */
+  function fakeNative() {
+    const loads: Array<{ set: string; sizes: number[] }> = [];
+    const plays: NativeSoundRequest[] = [];
+    const release = vi.fn(async () => {});
+    const native: NativeSound = {
+      load: async (set, files) => void loads.push({ set, sizes: files.map((f) => f.byteLength) }),
+      play: async (request) => void plays.push({ ...request }),
+      release,
+    };
+    return { native, loads, plays, release };
+  }
 
-  it('with the setting off (the default): the extension is empty; keys fetch nothing and create nothing', () => {
-    const { created, fetchMock } = stubAudio();
+  const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+  const envWith = (native?: NativeSound) => ({ ...ENV, ...(native ? { nativeSound: native } : {}) });
+  const extensionFor = (r: ReturnType<typeof registry>, on: boolean, native?: NativeSound) => r.editorExtensions.find((e) => e.settingKey === 'typingSound')?.create(on, envWith(native));
+
+  it('with the setting off (the default): the extension is empty; keys fetch nothing and send nothing', async () => {
+    const { audioCreated, fetchMock } = stubs();
+    const n = fakeNative();
     const r = registry();
-    const ext = extensionFor(r, false);
+    const ext = extensionFor(r, false, n.native);
     expect(ext).toEqual([]);
     const v = mount(ext!);
     for (const k of ['a', 'Enter', ' ', 'Backspace']) press(v.contentDOM, k);
+    await flush();
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(created).toEqual([]);
+    expect(n.loads).toEqual([]);
+    expect(n.plays).toEqual([]);
+    expect(audioCreated).not.toHaveBeenCalled();
     r.dispose();
   });
 
-  it('with the setting on: fetches the 10 keyboard files at once (not the typewriter files), and creates the AudioContext at the first sounding key only', async () => {
-    const { created, fetchMock } = stubAudio();
+  it('with the setting on: fetches the 10 keyboard files at once (not the typewriter files), hands them over once, and asks for a sound only for the sounding keys', async () => {
+    const { audioCreated, fetchMock } = stubs();
+    const n = fakeNative();
     const r = registry();
-    const v = mount(extensionFor(r, true)!);
+    const v = mount(extensionFor(r, true, n.native)!);
     expect(fetchMock).toHaveBeenCalledTimes(10);
     expect(fetchMock.mock.calls.map((call) => (call as unknown[])[0])).toEqual([...SOUND_URLS.keyboard]);
-    expect(created).toHaveLength(0);
+    await flush();
+    expect(n.loads).toEqual([{ set: 'keyboard', sizes: new Array(10).fill(100) }]);
     press(v.contentDOM, 'Shift');
     press(v.contentDOM, 'ArrowLeft');
-    expect(created).toHaveLength(0);
+    expect(n.plays).toEqual([]);
     press(v.contentDOM, 'a');
-    expect(created).toHaveLength(1);
-    // 遅延の少ない指定で作る。
-    expect(created[0]?.args).toEqual([{ latencyHint: 'interactive' }]);
-    press(v.contentDOM, 'b');
-    expect(created).toHaveLength(1);
+    press(v.contentDOM, 'Enter');
+    expect(n.plays.map((p) => [p.kind, p.volume, p.set])).toEqual([
+      ['key', 'medium', 'keyboard'],
+      ['enter', 'medium', 'keyboard'],
+    ]);
+    expect(audioCreated).not.toHaveBeenCalled();
     r.dispose();
   });
 
-  it('with the timbre typewriter: fetches only the 8 typewriter files; switching to the keyboard reads the keyboard files then, and switching back reads nothing more', () => {
-    const { fetchMock } = stubAudio();
+  it('with the timbre typewriter: fetches only the 8 typewriter files; switching to the keyboard reads the keyboard files then, and switching back reads nothing more', async () => {
+    const { fetchMock } = stubs();
+    const n = fakeNative();
     const r = registry();
-    const timbreExtension = (value: string) => r.editorExtensions.find((e) => e.settingKey === 'typingSoundTimbre')!.create(value, ENV);
+    const timbreExtension = (value: string) => r.editorExtensions.find((e) => e.settingKey === 'typingSoundTimbre')!.create(value, envWith(n.native));
     const compartment = new Compartment();
-    const v = mount([extensionFor(r, true)!, compartment.of(timbreExtension('typewriter'))]);
+    const v = mount([extensionFor(r, true, n.native)!, compartment.of(timbreExtension('typewriter'))]);
     expect(fetchMock.mock.calls.map((call) => (call as unknown[])[0])).toEqual([...SOUND_URLS.typewriter]);
     v.dispatch({ effects: compartment.reconfigure(timbreExtension('keyboard')) });
     expect(fetchMock.mock.calls.slice(8).map((call) => (call as unknown[])[0])).toEqual([...SOUND_URLS.keyboard]);
@@ -355,51 +372,76 @@ describe('from the plugin: off means no fetch and no AudioContext', () => {
     // 知らない値が渡されても keyboard になる（読んだ素材の再読み込みもない）。
     v.dispatch({ effects: compartment.reconfigure(timbreExtension('piano')) });
     expect(fetchMock).toHaveBeenCalledTimes(18);
+    await flush();
+    expect(n.loads.map((l) => l.set)).toEqual(['typewriter', 'keyboard']);
     r.dispose();
   });
 
-  it('while the setting is off, changing the timbre fetches nothing and creates nothing', () => {
-    const { created, fetchMock } = stubAudio();
+  it('while the setting is off, changing the timbre fetches nothing and sends nothing', async () => {
+    const { fetchMock } = stubs();
+    const n = fakeNative();
     const r = registry();
-    const timbreExtension = (value: string) => r.editorExtensions.find((e) => e.settingKey === 'typingSoundTimbre')!.create(value, ENV);
+    const timbreExtension = (value: string) => r.editorExtensions.find((e) => e.settingKey === 'typingSoundTimbre')!.create(value, envWith(n.native));
     const compartment = new Compartment();
-    const v = mount([extensionFor(r, false)!, compartment.of(timbreExtension('keyboard'))]);
+    const v = mount([extensionFor(r, false, n.native)!, compartment.of(timbreExtension('keyboard'))]);
     v.dispatch({ effects: compartment.reconfigure(timbreExtension('typewriter')) });
     for (const k of ['a', 'Enter']) press(v.contentDOM, k);
+    await flush();
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(created).toEqual([]);
+    expect(n.loads).toEqual([]);
+    expect(n.plays).toEqual([]);
     r.dispose();
   });
 
-  it('turning it off again does not fetch more, and removing the plugin closes the AudioContext', async () => {
-    const { created, fetchMock } = stubAudio();
+  it('turning it off closes the native output once (and fetches nothing more); removing the plugin closes it', async () => {
+    const { fetchMock } = stubs();
+    const n = fakeNative();
     const r = registry();
-    const v = mount(extensionFor(r, true)!);
+    const slot = new Compartment();
+    const v = mount(slot.of(extensionFor(r, true, n.native)!));
+    await flush();
     press(v.contentDOM, 'a');
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    v.setState(EditorState.create({ doc: '', extensions: extensionFor(r, false)! }));
+    v.dispatch({ effects: slot.reconfigure(extensionFor(r, false, n.native)!) });
     press(v.contentDOM, 'a');
     expect(fetchMock).toHaveBeenCalledTimes(10);
-    expect(created).toHaveLength(1);
-    expect(created[0]?.close).not.toHaveBeenCalled();
+    expect(n.plays).toHaveLength(1);
+    expect(n.release).toHaveBeenCalledTimes(1);
+    // オンにし直すと、素材を渡し直す（fetch は取り直さない）。
+    v.dispatch({ effects: slot.reconfigure(extensionFor(r, true, n.native)!) });
+    await flush();
+    expect(n.loads).toHaveLength(2);
+    expect(fetchMock).toHaveBeenCalledTimes(10);
+    press(v.contentDOM, 'b');
+    expect(n.plays).toHaveLength(2);
     r.dispose();
-    expect(created[0]?.close).toHaveBeenCalledTimes(1);
+    expect(n.release).toHaveBeenCalledTimes(2);
   });
 
-  it('without AudioContext in the browser (or when fetch fails), keys still do nothing and throw nothing', async () => {
-    vi.stubGlobal('AudioContext', undefined);
-    vi.stubGlobal('webkitAudioContext', undefined);
-    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new Error('offline'))));
+  it('without the native sound (the Web build, e2e without a stand-in): the setting on fetches nothing and plays nothing, and keys throw nothing', async () => {
+    const { audioCreated, fetchMock } = stubs();
     const r = registry();
     const v = mount(extensionFor(r, true)!);
     expect(() => press(v.contentDOM, 'a')).not.toThrow();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(() => press(v.contentDOM, 'a')).not.toThrow();
+    await flush();
+    expect(() => press(v.contentDOM, 'Enter')).not.toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(audioCreated).not.toHaveBeenCalled();
     expect(v.state.doc.toString()).toBe('hello');
     r.dispose();
   });
-});
 
+  it('when fetch fails, keys still do nothing and throw nothing (the native sound is not called)', async () => {
+    const n = fakeNative();
+    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new Error('offline'))));
+    const r = registry();
+    const v = mount(extensionFor(r, true, n.native)!);
+    await flush();
+    expect(() => press(v.contentDOM, 'a')).not.toThrow();
+    expect(n.loads).toEqual([]);
+    expect(n.plays).toEqual([]);
+    r.dispose();
+  });
+});
 
 describe('release on setting off (R16)', () => {
   const slot = () => new Compartment();
