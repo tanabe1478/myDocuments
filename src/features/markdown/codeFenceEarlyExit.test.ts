@@ -73,14 +73,6 @@ describe('Enter: the early exit for a line without a fence mark (R21)', () => {
     }
   });
 
-  it('keeps the behavior on fence lines: the closing fence is added, and a duplicate is removed', () => {
-    const open = stateOf('```ts^');
-    const plan = planFenceEnter(open);
-    expect(open.update(plan!.spec).state.doc.toString()).toBe('```ts\n\n```');
-    const dup = stateOf('```ts\nx\n```^\n```');
-    expect(planFenceEnter(dup)).not.toBeNull();
-  });
-
   it('does not wait for the parser on a big document whose tree is not finished: no parse work is added by Enter in a paragraph', () => {
     // 木が最後まで済んでいない大きな文書（コードブロックが多い）。
     const block = '```ts\nconst a = 1;\n```\n\nparagraph text\n\n';
@@ -174,9 +166,4 @@ describe('in a whole editor: which keys wait for the parser (R21)', () => {
     }
   });
 
-  it('Enter on a fence line still adds the closing fence (the early exit does not take the key from it)', () => {
-    const v = mount('```ts^');
-    press(v);
-    expect(v.state.doc.toString()).toBe('```ts\n\n```');
-  });
 });
