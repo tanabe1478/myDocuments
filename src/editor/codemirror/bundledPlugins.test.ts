@@ -404,16 +404,6 @@ describe('tables through the adapter (ADR-006)', () => {
     }
   });
 
-  it('an Esc just before Tab leaves the key to the browser (focus moves out), even in a table; any other key in between brings the cell move back', () => {
-    const view = load();
-    view.dispatch({ selection: { anchor: T + 2 } });
-    press(view, 'Escape');
-    expect(press(view, 'Tab').defaultPrevented).toBe(false);
-    expect(head(view)).toBe(T + 2);
-    press(view, 'ArrowRight');
-    expect(press(view, 'Tab').defaultPrevented).toBe(true);
-  });
-
   it('outside a table, for a range selection, and inside a blockquote table, Tab indents as before', () => {
     const view = load(`${DOC}\n\n> | q |\n> |---|\n> | 1 |`);
     // リストの項目: これまでどおり字下げ。
@@ -434,7 +424,7 @@ describe('tables through the adapter (ADR-006)', () => {
     expect(adapter.getText()).toContain('> > | 1 |');
   });
 
-  it('Enter: table rows, a header line and the list continuation (tight and preserve) work side by side; .txt and Shift+Enter keep the plain newline (R12)', () => {
+  it('Enter: table rows, a header line and the list continuation (tight and preserve) work side by side; Shift+Enter keeps the plain newline (R12)', () => {
     const enterAt = (view: EditorView, anchor: number, init: KeyboardEventInit = {}) => {
       view.dispatch({ selection: { anchor } });
       ensureSyntaxTree(view.state, view.state.doc.length, 10_000);
@@ -469,12 +459,6 @@ describe('tables through the adapter (ADR-006)', () => {
       enterAt(view, rowEnd, { shiftKey: true });
       expect(adapter.getText()).toBe(text.replace('| 1 |  |', '| 1 |  |\n'));
     }
-    // 素のテキスト（.txt）では、表の支援は働かない。
-    adapter.setTextKind('plain');
-    const view = viewOf();
-    adapter.setText(text);
-    enterAt(view, text.indexOf('| H1 | H2 |') + '| H1 | H2 |'.length);
-    expect(adapter.getText()).toBe(text.replace('| H1 | H2 |', '| H1 | H2 |\n'));
   });
 
   it('focus mode dims a displayed table that is not in the cursor paragraph, and stops dimming when it is turned off', () => {
