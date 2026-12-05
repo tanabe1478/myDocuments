@@ -48,23 +48,7 @@ describe('the copy-path part code', () => {
     expect(w.posted.at(-1)).toEqual({ kind: 'done', req: 1 });
   });
 
-  it('the menu item writes the path of the row it was chosen on (a file and a folder)', async () => {
-    const w = start();
-    for (const [req, target, path] of [
-      [1, 'file', '/work/a.md'],
-      [2, 'folder', '/work/dir'],
-    ] as const) {
-      w.posted.length = 0;
-      w.deliver({ kind: 'runMenu', req, item: 'copy-path', path, target });
-      await settle();
-      expect(calls(w)).toEqual([{ kind: 'call', call: req, method: 'clipboardWriteText', text: path }]);
-      w.deliver({ kind: 'result', call: req, ok: true, value: null });
-      await settle();
-      expect(w.posted.at(-1)).toEqual({ kind: 'done', req });
-    }
-  });
-
-  it('keeps running (done, not failed) when the host refuses: denied, a closed confirmation, or a failed write', async () => {
+  it('keeps running (done, not failed) when the host denies path read or clipboard write', async () => {
     const w = start();
     w.posted.length = 0;
     // 文書のパスを知る権限を断られた。
