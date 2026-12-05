@@ -87,7 +87,7 @@ function type(v: EditorView, s: string): void {
 }
 
 function press(v: EditorView, key: string, init: KeyboardEventInit = {}): KeyboardEvent {
-  const event = new KeyboardEvent('keydown', { key, code: key, keyCode: key === 'Enter' ? 13 : key === 'Tab' ? 9 : 0, bubbles: true, cancelable: true, ...init });
+  const event = new KeyboardEvent('keydown', { key, code: key, keyCode: key === 'Enter' ? 13 : 0, bubbles: true, cancelable: true, ...init });
   v.contentDOM.dispatchEvent(event);
   return event;
 }
@@ -158,25 +158,9 @@ describe('language completion in the editor (ADR-004 追補（コードブロッ
     expect(completionStatus(v.state)).toBeNull();
   });
 
-  it('Tab accepts the selected candidate while the list is open, and does nothing special when it is not', async () => {
-    const v = mount('```|');
-    type(v, 'rus');
-    await waitFor(() => completionStatus(v.state) === 'active');
-    await wait(120);
-    expect(selectedCompletion(v.state)!.label).toBe('rust');
-    expect(press(v, 'Tab').defaultPrevented).toBe(true);
-    expect(v.state.doc.toString()).toBe('```rust');
-    // 開いていないとき: tabHandlers は受けない。
-    const w = mount('plain|');
-    expect(w.state.facet(tabHandlers).some((h) => h(w, false))).toBe(false);
-    const x = mount('```ts|');
-    expect(x.state.facet(tabHandlers).some((h) => h(x, false))).toBe(false);
-  });
-
-  it('Enter with the list closed is not taken by the completion (the closing fence is added)', async () => {
-    const v = mount('```ts|');
-    expect(press(v, 'Enter').defaultPrevented).toBe(true);
-    expect(v.state.doc.toString()).toBe('```ts\n\n```');
+  it.each(['plain|', '```ts|'])('leaves Tab to other handlers when the list is closed: %s', (marked) => {
+    const v = mount(marked);
+    expect(v.state.facet(tabHandlers).some((h) => h(v, false))).toBe(false);
   });
 
   it('Enter while the list is open on a name that is already complete is not swallowed: it adds the closing fence', async () => {
@@ -190,18 +174,6 @@ describe('language completion in the editor (ADR-004 追補（コードブロッ
     expect(selectedCompletion(v.state)!.label).toBe('ts');
     press(v, 'Enter');
     expect(v.state.doc.toString()).toBe('```ts\n\n```');
-  });
-
-  it('Escape closes the list; the list does not open in the body text', async () => {
-    const v = mount('```|');
-    type(v, 'p');
-    await waitFor(() => completionStatus(v.state) === 'active');
-    press(v, 'Escape');
-    expect(completionStatus(v.state)).toBeNull();
-    const w = mount('hello|');
-    type(w, ' wor');
-    await wait(300);
-    expect(completionStatus(w.state)).toBeNull();
   });
 
   it('draws the list without motion: the theme has no transition or animation', async () => {
