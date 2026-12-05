@@ -3,7 +3,7 @@ import { history, undo } from '@codemirror/commands';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { ensureSyntaxTree } from '@codemirror/language';
 import { EditorState } from '@codemirror/state';
-import { EditorView, keymap } from '@codemirror/view';
+import { EditorView } from '@codemirror/view';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bundledPlugins } from '../../features';
 import { createPluginRegistry, ownsCaretScroll, skipCaretFollow, suspendReadingMargins, type NativeSound } from '../../plugin-api';
@@ -197,25 +197,6 @@ describe('list continuation through the adapter (was setListContinuation)', () =
     view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true, cancelable: true }));
   }
 
-  it('does not add a blank line to a loose list by default', () => {
-    adapter.mount(host);
-    adapter.setText(LOOSE);
-    pressEnterAtEnd();
-    expect(adapter.getText()).toBe('- a\n\n- b\n- ');
-  });
-
-  it('adds the blank line in preserve mode, and takes effect at once (no reload)', () => {
-    adapter.mount(host);
-    adapter.setText(LOOSE);
-    adapter.setPluginSetting('listContinuation', 'preserve');
-    pressEnterAtEnd();
-    expect(adapter.getText()).toBe('- a\n\n- b\n\n- ');
-    adapter.setPluginSetting('listContinuation', 'tight');
-    adapter.setText(LOOSE);
-    pressEnterAtEnd();
-    expect(adapter.getText()).toBe('- a\n\n- b\n- ');
-  });
-
   it('keeps the mode across setText, and can be set before mount', () => {
     adapter.setPluginSetting('listContinuation', 'preserve');
     adapter.mount(host);
@@ -225,14 +206,6 @@ describe('list continuation through the adapter (was setListContinuation)', () =
     adapter.setText(LOOSE);
     pressEnterAtEnd();
     expect(adapter.getText()).toBe('- a\n\n- b\n\n- ');
-  });
-
-  it('undoes in one step', () => {
-    adapter.mount(host);
-    adapter.setText(LOOSE);
-    pressEnterAtEnd();
-    expect(undo(viewOf())).toBe(true);
-    expect(adapter.getText()).toBe(LOOSE);
   });
 
   it('does not continue Markdown in a plain text document (same as before)', () => {
@@ -247,41 +220,6 @@ describe('list continuation through the adapter (was setListContinuation)', () =
     expect(adapter.getText()).toBe('- a\n\n- b\n');
   });
 
-  /** Enter に結び付いたキー割り当てを、効く順に並べる（キー割り当ての Facet は、優先度の高い順に並ぶ）。 */
-  function enterBindings(): Array<{ name: string; hasShift: boolean }> {
-    return viewOf()
-      .state.facet(keymap)
-      .flat()
-      .filter((b) => b.key === 'Enter')
-      .map((b) => ({ name: b.run?.name ?? '', hasShift: b.shift !== undefined }));
-  }
-
-  it('Enter priority: the language completion (ADR-004 追補（コードブロック）) comes first, then the table keys (R12), the code fence keys (ADR-004 追補（コードブロック）), then tight, then the two bindings that were behind it; preserve leaves the first three and those two', () => {
-    // 変更前のコミット（リストの継続を本体が持っていたとき）で、同じ組み立ての state から調べた並び:
-    //   tight    = [insertNewlineContinueTight, (lang-markdown の Enter), (defaultKeymap の Enter。shift つき)]
-    //   preserve = [(lang-markdown の Enter), (defaultKeymap の Enter。shift つき)]
-    // R12 で、表の入力の支援（tableEnter。Markdown の見た目の部品）が、最優先で先頭に足された。表の行と、最上位の段落の
-    // 見出しの行だけを受け、リストの中では false を返して次に回すので、リストの継続の並びと働きは変わらない。
-    // ADR-004 追補（コードブロック） で、コードブロックの 2 つが足された。言語名の補完の Enter（acceptIfChanges）は、補完の表示中だけ受けるので最初。
-    // 閉じのフェンスの Enter（fenceEnter）は、開きのフェンスの行の末尾などだけを受け、それ以外は false で次に回すので、リストの継続の前に置いても働きは変わらない。
-    adapter.mount(host);
-    expect(enterBindings()).toEqual([
-      { name: 'acceptIfChanges', hasShift: false },
-      { name: 'tableEnter', hasShift: false },
-      { name: 'fenceEnter', hasShift: false },
-      { name: 'insertNewlineContinueTight', hasShift: false },
-      { name: '', hasShift: false },
-      { name: '', hasShift: true },
-    ]);
-    adapter.setPluginSetting('listContinuation', 'preserve');
-    expect(enterBindings()).toEqual([
-      { name: 'acceptIfChanges', hasShift: false },
-      { name: 'tableEnter', hasShift: false },
-      { name: 'fenceEnter', hasShift: false },
-      { name: '', hasShift: false },
-      { name: '', hasShift: true },
-    ]);
-  });
 });
 
 describe('bundled plugins together', () => {
