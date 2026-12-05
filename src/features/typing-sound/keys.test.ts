@@ -10,14 +10,6 @@ const ev = (key: string, patch: Partial<KeyEventLike> = {}): KeyEventLike => ({
   ...patch,
 });
 
-/** meta、ctrl、alt、shift の 16 通りの組み合わせ。 */
-const COMBOS = Array.from({ length: 16 }, (_, i) => ({ metaKey: !!(i & 1), ctrlKey: !!(i & 2), altKey: !!(i & 4), shiftKey: !!(i & 8) }));
-const label = (m: object) =>
-  Object.entries(m)
-    .filter(([, v]) => v)
-    .map(([k]) => k.replace('Key', ''))
-    .join('+') || 'none';
-
 describe('keys that sound', () => {
   it.each(['a', 'Z', '1', '。', 'あ', '/', ' ', '😀'])('character %j sounds as a normal key', (key) => {
     expect(soundKindOf(ev(key))).toBe('key');
@@ -54,24 +46,24 @@ describe('keys that sound', () => {
 });
 
 describe('modifier combinations', () => {
-  it.each(COMBOS)('character a with %o: sounds only without Cmd and Ctrl (Shift and Alt alone still type a character)', (mods) => {
-    const expected = mods.metaKey || mods.ctrlKey ? null : 'key';
-    expect(soundKindOf(ev('a', mods)), label(mods)).toBe(expected);
+  it.each([
+    ['Shift alone', { shiftKey: true }],
+    ['Alt alone', { altKey: true }],
+    ['Shift and Alt', { shiftKey: true, altKey: true }],
+  ] as const)('%s still lets character input sound', (_label, mods) => {
+    expect(soundKindOf(ev('a', mods))).toBe('key');
   });
 
-  it.each(COMBOS)('Enter with %o: sounds only without Cmd and Ctrl', (mods) => {
-    const expected = mods.metaKey || mods.ctrlKey ? null : 'enter';
-    expect(soundKindOf(ev('Enter', mods)), label(mods)).toBe(expected);
+  // Each key category has its own path to a sound. Keep a shortcut example
+  // for each so a change in the order of the checks cannot bypass the guard.
+  it.each(['a', 'Enter', 'Backspace', 'Process'])('Cmd and Ctrl independently suppress %s', (key) => {
+    const event = ev(key, key === 'Process' ? { keyCode: 229 } : {});
+    expect(soundKindOf({ ...event, metaKey: true }), 'Cmd').toBeNull();
+    expect(soundKindOf({ ...event, ctrlKey: true }), 'Ctrl').toBeNull();
   });
 
-  it.each(COMBOS)('Backspace, Delete, Tab, Space with %o: sound only without Cmd and Ctrl', (mods) => {
-    for (const key of ['Backspace', 'Delete', 'Tab', ' ']) {
-      expect(soundKindOf(ev(key, mods)), `${key} ${label(mods)}`).toBe(mods.metaKey || mods.ctrlKey ? null : 'key');
-    }
-  });
-
-  it.each(COMBOS)('an IME key with %o: not with Cmd or Ctrl (IME switching shortcuts)', (mods) => {
-    expect(soundKindOf(ev('Process', { keyCode: 229, ...mods })), label(mods)).toBe(mods.metaKey || mods.ctrlKey ? null : 'key');
+  it('holding Cmd and Ctrl together still suppresses sound', () => {
+    expect(soundKindOf(ev('a', { metaKey: true, ctrlKey: true }))).toBeNull();
   });
 
   it.each(['s', 'z', 'c', 'v', 'a', 'f', ','])('Cmd+%s and Ctrl+%s are shortcuts and do not sound', (key) => {

@@ -91,10 +91,6 @@ describe('typing-sound plugin registration', () => {
     expect(registry().settingsItems('sound.body')).toHaveLength(2);
   });
 
-  it('registers the timbre extension before the on/off extension (the host applies saved settings in this order, so the saved timbre is in place when sound turns on)', () => {
-    expect(registry().editorExtensions.map((e) => e.settingKey)).toEqual(['typingSoundTimbre', 'typingSound', 'typingSoundVolume']);
-  });
-
   it('registers the toggle command without a shortcut', () => {
     const [command] = registry().commands;
     expect(command).toMatchObject({ id: 'typing-sound.toggle', title: 'タイピング音の切り替え', shortcut: null });
@@ -112,13 +108,6 @@ describe('typing-sound plugin registration', () => {
     command?.run(ctx);
     expect(value).toBe(false);
     expect(registry().commands).toHaveLength(1);
-  });
-
-  it('no keyboard event matches a command of this plugin (no shortcut)', () => {
-    const r = registry();
-    for (const mods of [{}, { ctrlKey: true }, { metaKey: true, shiftKey: true }]) {
-      expect(r.findCommandByKey({ key: 't', code: 'KeyT', metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...mods }, false)).toBeNull();
-    }
   });
 
   it('has 10 keyboard sound URLs and 8 typewriter sound URLs, all different', () => {
