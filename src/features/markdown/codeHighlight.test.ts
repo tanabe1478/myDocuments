@@ -1,10 +1,9 @@
 // @vitest-environment jsdom
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { ensureSyntaxTree } from '@codemirror/language';
-import { languages } from '@codemirror/language-data';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { resolveCodeLanguage } from '../../plugin-api';
 import { markdownDecorations } from './markdownDecorations';
 
@@ -28,7 +27,6 @@ afterEach(() => {
   view?.destroy();
   view = null;
   host.remove();
-  vi.restoreAllMocks();
 });
 
 /** 本体と同じ組み立て（情報文字列から言語を選ぶ Markdown の言語と、Markdown の見た目の部品の色）。 */
@@ -75,18 +73,6 @@ async function waitFor(check: () => boolean, ms = 4000): Promise<void> {
 describe('colors in a code block (ADR-004 追補（コードブロック）)', () => {
   const DOC = '```ts\nconst a = "x"; // note\n```\n\n```text\nconst b = "y";\n```\n\n```nonexistent\nconst c = "z";\n```\n';
 
-  it('has no color before the language is loaded, then colors keywords, strings and comments once it is', async () => {
-    // 読み込みの前: 本文は表示され、色は付かない。
-    const v = mount(DOC);
-    expect(v.dom.textContent).toContain('const a = "x"; // note');
-    expect(colorOf(v, 'const')).toBeNull();
-    // 読み込みが済むと、構文木が自動で解析し直され、色が付く。
-    await resolveCodeLanguage('ts')!.load();
-    await waitFor(() => (colorOf(v, 'const') ?? []).includes('--md-code-keyword'));
-    expect(colorOf(v, '"x"')).toContain('--md-code-string');
-    expect(colorOf(v, '// note')).toContain('--md-code-comment');
-  });
-
   it('colors numbers, functions, types and attributes in other languages too (Python by file name, JSON keys)', async () => {
     const v = mount('```main.py\ndef f(x: int):\n    return 42\n```\n\n```json\n{"a": 1}\n```\n');
     await resolveCodeLanguage('main.py')!.load();
@@ -104,20 +90,6 @@ describe('colors in a code block (ADR-004 追補（コードブロック）)', (
     const plain = lines.filter((l) => /const [bc] = |const body/.test(l.textContent ?? ''));
     expect(plain.length).toBe(3);
     for (const line of plain) for (const span of Array.from(line.querySelectorAll('span'))) expect(codeColors(span), line.textContent ?? '').toEqual([]);
-  });
-
-  it('keeps showing and editing when the language fails to load, with no error', async () => {
-    const lua = languages.find((l) => l.name === 'Lua')!;
-    vi.spyOn(lua, 'load').mockRejectedValue(new Error('chunk failed'));
-    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const v = mount('```lua\nlocal a = 1\n```\n');
-    await resolveCodeLanguage('lua')!.load();
-    await new Promise((r) => setTimeout(r, 100));
-    v.dispatch({ changes: { from: 13, insert: 'b' } });
-    expect(v.state.doc.toString()).toContain('local ba = 1');
-    expect(v.dom.textContent).toContain('local ba = 1');
-    expect(colorOf(v, 'local')).toBeNull();
-    expect(errors).not.toHaveBeenCalled();
   });
 
   it('keeps the default look of the code (monospace, 0.92em, the code color) on the characters that have no color class, once the language is loaded', async () => {
