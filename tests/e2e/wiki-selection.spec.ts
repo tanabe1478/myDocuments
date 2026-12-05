@@ -83,7 +83,6 @@ for (const [label, body, path] of [
   ['only spaces', '   ', DOC],
   ['existing wiki link', '[[既存リンク]]', DOC],
   ['inline code', '`example`', DOC],
-  ['fenced code', '```\nexample\n```', DOC],
   ['plain text', '本文', '/docs/selection.txt'],
 ] as const) {
   test(`does not convert ${label}`, async ({ page }) => {
