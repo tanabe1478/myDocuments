@@ -1,5 +1,9 @@
 import { Annotation, Facet, type EditorState } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
+import type { CompletionSource } from '@codemirror/autocomplete';
+
+/** Optional completion provider supplied by the document host. */
+export const wikiCompletion = Facet.define<CompletionSource>();
 
 /*
  * 部品どうしが互いを import しないための、共通の約束。

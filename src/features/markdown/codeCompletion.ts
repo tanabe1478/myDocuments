@@ -24,6 +24,7 @@ import { Prec, type Extension } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
 import { isKnownLanguageName, languageCandidates, suspendReadingMargins, tabHandlers } from '../../plugin-api';
 import { languageRangeAt } from './codeFence';
+import { wikiCompletion } from '../../plugin-api/conventions';
 
 const OPTIONS = languageCandidates.map((c) => ({ label: c.label, detail: c.detail, boost: c.boost }));
 
@@ -82,7 +83,7 @@ const completionTheme = EditorView.theme({
 export function codeCompletion(): Extension {
   return [
     autocompletion({
-      override: [languageSource],
+      override: [languageSource, (ctx) => ctx.state.facet(wikiCompletion)[0]?.(ctx) ?? null],
       defaultKeymap: false,
       icons: false,
       maxRenderedOptions: 60,

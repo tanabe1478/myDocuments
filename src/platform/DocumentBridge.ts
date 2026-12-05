@@ -160,6 +160,7 @@ export interface DocumentBridge {
   openFolder(path: string): Promise<void>;
   /** 開いたフォルダ（またはその配下）の中身。それ以外のパスは BridgeError('not-allowed')。 */
   listFolder(path: string): Promise<FolderListing>;
+  readWikiDocument?(root: string, path: string): Promise<string>;
   /**
    * 開いたフォルダの配下に、空のファイルを作る。戻り値は新しいパス。名前は 1 つのパス成分だけ。
    * すでに同じ名前の項目があれば BridgeError('already-exists')（上書きしない）。登録外のフォルダは 'not-allowed'、不正な名前は 'invalid-input'。

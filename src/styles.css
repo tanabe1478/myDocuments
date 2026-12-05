@@ -189,6 +189,65 @@ body {
   justify-content: space-between;
 }
 
+.article-search-dialog {
+  box-sizing: border-box;
+  inline-size: min(38rem, calc(100% - 2rem));
+  max-block-size: min(80vh, 38rem);
+  padding: 16px;
+  border: 1px solid var(--md-color-border);
+  border-radius: 10px;
+  background: var(--md-color-panel);
+  color: var(--md-color-text);
+  font: inherit;
+  overscroll-behavior: contain;
+}
+.article-search-dialog::backdrop { background: #0006; overflow: hidden; overscroll-behavior: contain; }
+.article-search-dialog > header { display: flex; align-items: center; justify-content: space-between; margin-block-end: 12px; }
+.article-search-dialog h1 { font-size: 1.2rem; margin: 0; }
+.article-search-dialog input { inline-size: 100%; box-sizing: border-box; padding: 8px; font: inherit; }
+.article-search-dialog ul { list-style: none; padding: 0; }
+.article-search-result { inline-size: 100%; text-align: start; padding: 8px; border: 1px solid var(--md-color-border); background: transparent; color: inherit; font: inherit; cursor: pointer; overflow-wrap: anywhere; }
+.article-search-result span { display: block; }
+.article-search-result:focus-visible { outline: 2px solid var(--md-color-link); outline-offset: -2px; }
+
+.wiki-related-details {
+  position: relative;
+}
+
+.wiki-related-panel {
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block-end: calc(100% + 6px);
+  inline-size: min(18rem, 100vw - 2rem);
+  padding: 10px 12px;
+  border: 1px solid var(--md-color-border);
+  border-radius: 8px;
+  background: var(--md-color-panel);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+
+.cm-wiki-selection-button {
+  min-inline-size: 24px;
+  min-block-size: 26px;
+  padding: 3px 9px;
+  border: 1px solid var(--md-color-border);
+  border-radius: 5px;
+  background: var(--md-color-panel);
+  color: var(--md-color-text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.cm-wiki-selection-button:focus-visible { outline: 2px solid var(--md-color-link); outline-offset: 2px; }
+
+.wiki-related-panel { max-block-size: min(55vh, 22rem); overflow: auto; }
+.wiki-related-panel ul { margin-block: 0 8px; padding-inline-start: 18px; }
+.wiki-related-panel li button { max-inline-size: 100%; overflow-wrap: anywhere; text-align: start; }
+.wiki-related-panel p { margin: 0 0 8px; }
+.wiki-related-panel button { margin: 0 4px 4px 0; }
+
 .topbar > *,
 .bottombar > * {
   pointer-events: auto;

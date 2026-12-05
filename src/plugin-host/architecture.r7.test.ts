@@ -113,12 +113,13 @@ describe('a part cannot move the cursor', () => {
     }
   });
 
-  it('only the host’s App calls goToLineStart, and only from the item handler (which checks the version)', () => {
+  it('only the host’s App calls goToLineStart, from version-checked panel navigation and first-party article search', () => {
     const callers = listFiles('src').filter((f) => /\.(ts|tsx)$/.test(f) && !/\.test\.tsx?$/.test(f) && /goToLineStart\(/.test(read(f)));
     expect(callers.sort()).toEqual(['src/App.tsx', 'src/editor/EditorAdapter.ts', 'src/editor/codemirror/CodeMirrorAdapter.ts'].sort());
     const app = read('src/App.tsx');
     expect(app).toContain('panel.version !== feed.version');
-    expect((app.match(/goToLineStart\(/g) ?? []).length).toBe(1);
+    expect(app).toMatch(/<ArticleSearch[\s\S]*?onOpen=\{\(result\)[\s\S]*?goToLineStart\(/);
+    expect((app.match(/goToLineStart\(/g) ?? []).length).toBe(2);
   });
 });
 

@@ -23,6 +23,7 @@ fn main() {
         "watch_folders",
         "move_dropped_images",
         "preview_document_image",
+        "read_wiki_document",
         "run_hook_script",
         "open_external_url",
         "close_app",

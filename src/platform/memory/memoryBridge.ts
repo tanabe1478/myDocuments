@@ -563,6 +563,12 @@ export function createMemoryBridge(): DocumentBridge {
       if (unreadableFolders.includes(folder)) throw new BridgeError('permission-denied', 'permission denied');
       state.openedFolder = folder;
     },
+    async readWikiDocument(root, path) {
+      if (state.openedFolder !== root || !isUnder(path, root)) throw new BridgeError('not-allowed', 'outside the open folder');
+      const bytes = state.files.get(path);
+      if (!bytes) throw new BridgeError('not-found', 'no such file');
+      return decodeBytes(bytes).text;
+    },
     async listFolder(path): Promise<FolderListing> {
       state.calls.folderList++;
       state.listed.push(path);
