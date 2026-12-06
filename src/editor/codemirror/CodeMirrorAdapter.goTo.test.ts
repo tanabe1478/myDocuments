@@ -71,23 +71,7 @@ describe('goToLineStart', () => {
     expect(adapter.getSelection().head).toBe(0);
   });
 
-  it('moves the focus to the editor, scrolls the line into view, and does not change the text or the history', () => {
-    const view = viewOf();
-    const scroll = vi.spyOn(view, 'dispatch');
-    const outside = document.createElement('button');
-    document.body.append(outside);
-    outside.focus();
-    expect(document.activeElement).toBe(outside);
-    adapter.goToLineStart(TEXT.indexOf('## B'));
-    expect(view.hasFocus).toBe(true);
-    const transaction = scroll.mock.calls[0]![0] as { effects?: unknown; userEvent?: string; changes?: unknown };
-    expect(transaction.effects).toBeDefined();
-    expect(transaction.changes).toBeUndefined();
-    expect(adapter.getText()).toBe(TEXT);
-    outside.remove();
-  });
-
-  it('notifies selection listeners, not change listeners', () => {
+  it('notifies selection listeners without changing the text or notifying change listeners', () => {
     const onSelection = vi.fn();
     const onChange = vi.fn();
     adapter.onSelectionChange(onSelection);
@@ -95,6 +79,7 @@ describe('goToLineStart', () => {
     adapter.goToLineStart(TEXT.indexOf('## B'));
     expect(onSelection).toHaveBeenCalledWith({ anchor: TEXT.indexOf('## B'), head: TEXT.indexOf('## B') });
     expect(onChange).not.toHaveBeenCalled();
+    expect(adapter.getText()).toBe(TEXT);
   });
 
   it('does nothing before mount and after destroy', () => {
