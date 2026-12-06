@@ -74,16 +74,4 @@ describe('ConfirmMoveConflictDialog', () => {
     expect(onChoose).toHaveBeenCalledWith('keep-both');
   });
 
-  it('Tab goes round inside the dialog', () => {
-    render();
-    const buttons = [byId('move-replace'), byId('move-keep-both'), byId('move-cancel')];
-    buttons[2]!.focus();
-    const forward = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
-    act(() => void buttons[2]!.dispatchEvent(forward));
-    expect(forward.defaultPrevented).toBe(true);
-    expect(document.activeElement).toBe(buttons[0]);
-    const back = new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true });
-    act(() => void buttons[0]!.dispatchEvent(back));
-    expect(document.activeElement).toBe(buttons[2]);
-  });
 });

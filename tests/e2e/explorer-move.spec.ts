@@ -702,6 +702,8 @@ test.describe('同じ名前 (Q4)', () => {
     }
     await page.keyboard.press('Shift+Tab');
     await expect(page.getByTestId('move-replace')).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(page.getByTestId('move-cancel')).toBeFocused();
     await page.getByTestId('move-cancel').click();
     await expect(dialog(page)).toHaveCount(0);
   });
