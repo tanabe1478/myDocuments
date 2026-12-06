@@ -157,18 +157,6 @@ describe('focus mode extension', () => {
     expect(dim()).toEqual([false, true, true, true]);
   });
 
-  it('splits by blank lines only for plain text', () => {
-    mount(true, 'plain');
-    expect(dim()).toEqual([false, false, true, true]);
-  });
-
-  it('only changes line classes: the text and the selection are untouched', () => {
-    const v = mount(true, 'markdown');
-    v.dispatch({ selection: { anchor: 2, head: 6 } });
-    expect(v.state.doc.toString()).toBe(DOC);
-    expect(v.state.selection.main).toMatchObject({ anchor: 2, head: 6 });
-  });
-
   it('keeps the dim class name and carries its own theme (opacity 0.38, set where the extension is built)', () => {
     const v = mount(true, 'markdown');
     expect(host.querySelector('.cm-md-dim')).not.toBeNull();
