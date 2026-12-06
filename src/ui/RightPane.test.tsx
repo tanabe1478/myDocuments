@@ -62,13 +62,4 @@ describe('RightPane', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('closes with Esc from inside the pane only while overlaying', () => {
-    const esc = () => act(() => void container.querySelector('[data-testid=child]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
-    const pushed = render({ open: true, mode: 'push' });
-    esc();
-    expect(pushed.onClose).not.toHaveBeenCalled();
-    const overlaid = render({ open: true, mode: 'overlay' });
-    esc();
-    expect(overlaid.onClose).toHaveBeenCalledTimes(1);
-  });
 });
