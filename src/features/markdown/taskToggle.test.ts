@@ -15,16 +15,12 @@ function toggle(source: string, marker: string, nth = 0): string | null {
 }
 
 describe('taskToggleAt', () => {
-  it('未完了 [ ] を完了 [x] にする（1 文字だけ）', () => {
-    expect(toggle('- [ ] a', '- [')).toBe('- [x] a');
-  });
-
   it('完了 [x] と [X] を未完了にする', () => {
     expect(toggle('- [x] a', '- [')).toBe('- [ ] a');
     expect(toggle('- [X] a', '- [')).toBe('- [ ] a');
   });
 
-  it('範囲は 1 文字（[ と ] と本文は変えない）', () => {
+  it('未完了 [ ] を完了 [x] にする差分は 1 文字（[ と ] と本文は変えない）', () => {
     const doc = Text.of(['- [ ] a [ ]']);
     const change = taskToggleAt(markdownLanguage.parser.parse('- [ ] a [ ]'), doc, 0);
     expect(change).toEqual({ from: 3, to: 4, insert: 'x' });
