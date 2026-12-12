@@ -27,7 +27,7 @@ test('finds heading and body across folders and opens the matching line', async 
 test('searches exact shared links including uncreated links, but not examples inside code', async ({ page }) => {
   await launch(page, { files, session: { lastFolder: ROOT, lastPath: null } });
   await expect(page.getByTestId('folder-name')).toHaveText('docs');
-  await page.keyboard.press('ControlOrMeta+Shift+F');
+  await page.keyboard.press('ControlOrMeta+Shift+O');
   const search = page.getByRole('searchbox');
   await search.fill('[[未作成の論点]]');
   await expect(page.locator('.article-search-result')).toHaveCount(2);

@@ -406,7 +406,7 @@ test.describe('自動非表示 (4)', () => {
     await expect(page.getByTestId('sidebar-toggle')).toBeFocused();
   });
 
-  test('隠れている間に Tab でバーへ入ると表示され、Tab で設定ボタンへ進んで Enter で設定画面を開ける', async ({ page }) => {
+  test('隠れているバーに F6 で入り、Tab で記事検索、設定の順に進み、Enter で設定画面を開ける', async ({ page }) => {
     await launch(page, { preferences: { theme: 'light', autoHideChrome: true } });
     await page.locator('.cm-content').click();
     await page.keyboard.type('x');
@@ -414,6 +414,8 @@ test.describe('自動非表示 (4)', () => {
 
     await page.keyboard.press('F6');
     await expect(page.getByTestId('sidebar-toggle')).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: '記事を検索' })).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(page.getByTestId('settings-button')).toBeFocused();
     await page.keyboard.press('Enter');

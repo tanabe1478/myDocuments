@@ -3,6 +3,7 @@ import { isAltGraphInput } from '../plugin-api/shortcut';
 export type ShortcutAction =
   | 'new'
   | 'open'
+  | 'articleSearch'
   | 'save'
   | 'saveAs'
   | 'settings'
@@ -31,7 +32,7 @@ export function isMacPlatform(): boolean {
 
 /**
  * macOS は Cmd、それ以外は Ctrl（以下 Mod）。
- * 新規 Mod+N、開く Mod+O、保存 Mod+S、別名保存 Mod+Shift+S、設定画面 Mod+,、サイドバー Mod+B。
+ * 新規 Mod+N、開く Mod+O、記事検索 Mod+Shift+O、保存 Mod+S、別名保存 Mod+Shift+S、設定画面 Mod+,、サイドバー Mod+B。
  * 部品（src/plugin-api/）が登録したコマンドのショートカットは、ここでは扱わない（部品の一覧が持つ。ここの固定のショートカットが先に判定される）。
  * 右ペイン（部品のパネル。ADR-005 の R13）は macOS が Option+Cmd+B、Windows / Linux が Ctrl+Alt+B（Shift なし）。
  * macOS の Option つきは e.key が別の文字になるので、物理キー（e.code の KeyB）で判定する。Windows / Linux は、AltGr による入力には合わない。
@@ -61,7 +62,7 @@ export function matchShortcut(e: KeyLike, mac: boolean): ShortcutAction | null {
     case 'n':
       return e.shiftKey ? null : 'new';
     case 'o':
-      return e.shiftKey ? null : 'open';
+      return e.shiftKey ? 'articleSearch' : 'open';
     case 's':
       return e.shiftKey ? 'saveAs' : 'save';
     case 'b':

@@ -624,16 +624,15 @@ export function App({
     adapterRef.current?.focus();
   }, []);
 
+  const openArticleSearch = useCallback(() => {
+    if (explorer.getState().root) setArticleSearchOpen(true);
+    else notify({ kind: 'info', message: '記事を検索するには、先にフォルダを開いてください。' });
+  }, [explorer, notify]);
+
   // ショートカット。ダイアログ表示中などの多重実行は controller が止める。
   useEffect(() => {
     const mac = isMacPlatform();
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!e.isComposing && e.keyCode !== 229 && e.shiftKey && !e.altKey && (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && e.key.toLowerCase() === 'f' && !settingsOpen && bridge.readWikiDocument) {
-        e.preventDefault();
-        if (explorer.getState().root) setArticleSearchOpen(true);
-        else notify({ kind: 'info', message: '記事を検索するには、先にフォルダを開いてください。' });
-        return;
-      }
       if (articleSearchOpen) return;
       // F6: 本文 → 上部バー → 競合バー（表示中のみ）→ 下部バー → 本文（Shift で逆順）。バーが隠れていても届く。
       if (e.key === 'F6' && !e.isComposing && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -650,8 +649,12 @@ export function App({
         command.run(commandContext);
         return;
       }
+      if (action === 'articleSearch' && (settingsOpen || !bridge.readWikiDocument)) return;
       e.preventDefault();
       switch (action) {
+        case 'articleSearch':
+          openArticleSearch();
+          break;
         case 'new':
           void runCommand(controller.newDocument);
           break;
@@ -682,7 +685,7 @@ export function App({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [bridge, controller, runCommand, toggleSettings, toggleSidebar, toggleRightPane, hasPanels, settingsOpen, articleSearchOpen, explorer, cycleRegion, notify, plugins, commandContext]);
+  }, [bridge, controller, runCommand, toggleSettings, toggleSidebar, toggleRightPane, hasPanels, settingsOpen, articleSearchOpen, openArticleSearch, cycleRegion, notify, plugins, commandContext]);
 
   useEffect(() => {
     document.title = `${dirty ? '● ' : ''}${title} - Immersive Markdown Editor`;
@@ -783,10 +786,11 @@ export function App({
             </span>
           )}
           <span className="topbar-spacer" />
-          {bridge.readWikiDocument && <button type="button" className="chrome-button" title="記事を検索 (Ctrl / ⌘ + Shift + F)" onClick={() => {
-            if (explorer.getState().root) setArticleSearchOpen(true);
-            else notify({ kind: 'info', message: '記事を検索するには、先にフォルダを開いてください。' });
-          }}>記事を検索</button>}
+          {bridge.readWikiDocument && (
+            <button type="button" className="chrome-button" title={`記事を検索（${isMacPlatform() ? '⌘' : 'Ctrl'}+Shift+O）`} onClick={openArticleSearch}>
+              記事を検索
+            </button>
+          )}
           <button
             type="button"
             className="chrome-button icon-button"
