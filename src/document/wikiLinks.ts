@@ -1,4 +1,4 @@
-import { extensionOf, MARKDOWN_EXTENSIONS } from './fileKinds';
+import { isOpenableFile, textKindOf } from './fileKinds';
 import { basename } from './state';
 import type { DocumentBridge } from '../platform/DocumentBridge';
 import { parentOf } from '../explorer/names';
@@ -15,10 +15,24 @@ export function wikiExcluded(state: EditorState, pos: number) {
   return false;
 }
 
-export function wikiMentions(text: string): string[] {
-  const state = EditorState.create({ doc: text, extensions: [markdown()] });
-  if (!ensureSyntaxTree(state, state.doc.length, 100)) return [];
-  return [...state.doc.toString().matchAll(wikiPattern)].filter((hit) => !wikiExcluded(state, hit.index)).map((hit) => hit[1]!.trim()).filter(Boolean);
+export function wikiMentions(text: string, path: string | null = null): string[] {
+  if (!text.includes('[[')) return [];
+  const state = textKindOf(path) === 'markdown' ? EditorState.create({ doc: text, extensions: [markdown()] }) : null;
+  if (state && !ensureSyntaxTree(state, state.doc.length, 100)) return [];
+  return [...(state?.doc.toString() ?? text).matchAll(wikiPattern)]
+    .filter((hit) => !state || !wikiExcluded(state, hit.index))
+    .map((hit) => hit[1]!.trim()).filter(Boolean);
+}
+
+/** A topic is a link, not a second tag namespace. Include the origin, but not unrelated two-hop neighbors. */
+export function documentsWithLink(files: readonly WikiDocument[], mentions: ReadonlyMap<string, readonly string[]>, origin: string | null, target: string) {
+  const destinations = resolveWikiLink(target, origin, files);
+  const linked = files.filter((file) => mentions.get(file.path)?.some((name) => {
+    const resolved = resolveWikiLink(name, file.path, files);
+    if (destinations.length === 1) return resolved.length === 1 && resolved[0]!.path === destinations[0]!.path;
+    return wikiKey(name) === wikiKey(target) && resolved.length === destinations.length;
+  }));
+  return { destinations, linked };
 }
 
 export async function indexWikiMentions(bridge: Pick<DocumentBridge, 'readWikiDocument'>, root: string, files: readonly WikiDocument[]) {
@@ -26,7 +40,7 @@ export async function indexWikiMentions(bridge: Pick<DocumentBridge, 'readWikiDo
   const queue = files.slice(0, 256);
   await Promise.all(Array.from({ length: 6 }, async () => {
     for (let file = queue.shift(); file; file = queue.shift()) {
-      try { result.set(file.path, wikiMentions(await bridge.readWikiDocument!(root, file.path))); } catch { /* unreadable documents aren't indexed */ }
+      try { result.set(file.path, wikiMentions(await bridge.readWikiDocument!(root, file.path), file.path)); } catch { /* unreadable documents aren't indexed */ }
     }
   }));
   return result;
@@ -65,7 +79,7 @@ export async function listWikiDocuments(bridge: Pick<DocumentBridge, 'listFolder
       for (const entry of listing.entries) {
         if (entry.kind === 'dir' && dirs.length < 129) dirs.push({ path: entry.path, prefix: `${prefix}${entry.name}/` });
         else if (entry.kind === 'dir') complete = false;
-        else if (entry.kind === 'file' && MARKDOWN_EXTENSIONS.includes(extensionOf(entry.name)) && !/[\[\]\\\r\n]/.test(prefix + entry.name)) {
+        else if (entry.kind === 'file' && isOpenableFile(entry.name) && !/[\[\]\\\r\n]/.test(prefix + entry.name)) {
           files.push({ path: entry.path, key: prefix + entry.name, title: withoutExtension(entry.name) });
         }
       }

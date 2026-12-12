@@ -58,6 +58,16 @@ test('backward keyboard selection, Escape, and shortcut preserve whitespace', as
   await expect.poll(() => text(page)).toBe('  [[関連する話題]]  ');
 });
 
+test('plain text supports explicit link creation without treating # as a tag', async ({ page }) => {
+  await open(page, '本文', '/docs/selection.txt');
+  await selectAll(page);
+  await action(page).click();
+  await expect.poll(() => text(page)).toBe('[[本文]]');
+  await page.keyboard.type(' #topic');
+  await expect(page.locator('[data-wiki-target]')).toHaveCount(1);
+  expect(await text(page)).toBe('[[本文]] #topic');
+});
+
 test('selection can be collapsed without editing', async ({ page }) => {
   await open(page, '共有リンク');
   await selectAll(page);
@@ -83,7 +93,6 @@ for (const [label, body, path] of [
   ['only spaces', '   ', DOC],
   ['existing wiki link', '[[既存リンク]]', DOC],
   ['inline code', '`example`', DOC],
-  ['plain text', '本文', '/docs/selection.txt'],
 ] as const) {
   test(`does not convert ${label}`, async ({ page }) => {
     await open(page, body, path);

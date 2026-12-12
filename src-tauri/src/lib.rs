@@ -394,11 +394,11 @@ async fn read_background_image(
 #[tauri::command]
 async fn read_wiki_document(root: String, path: String, folders: State<'_, OpenFolders>) -> Result<String, CommandError> {
     use std::io::Read;
-    let denied = || CommandError::new(ErrorKind::NotAllowed, "Wiki index can only read Markdown inside the open folder");
+    let denied = || CommandError::new(ErrorKind::NotAllowed, "Wiki index can only read Markdown or plain text inside the open folder");
     if !std::path::Path::new(&root).is_absolute() || !std::path::Path::new(&path).is_absolute() { return Err(denied()); }
     let root = std::fs::canonicalize(root)?;
     let path = std::fs::canonicalize(path)?;
-    if !folders.is_root(&root) || !path.starts_with(&root) || !path.is_file() || !path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| matches!(ext.to_ascii_lowercase().as_str(), "md" | "markdown" | "mdown" | "mkd" | "mdx")) { return Err(denied()); }
+    if !folders.is_root(&root) || !path.starts_with(&root) || !path.is_file() || !path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| matches!(ext.to_ascii_lowercase().as_str(), "md" | "markdown" | "mdown" | "mkd" | "mdx" | "txt" | "text")) { return Err(denied()); }
     let mut contents = String::new();
     std::fs::File::open(path)?.take(524_289).read_to_string(&mut contents)?;
     if contents.len() > 524_288 { return Err(CommandError::new(ErrorKind::InvalidInput, "Document is too large to index")); }

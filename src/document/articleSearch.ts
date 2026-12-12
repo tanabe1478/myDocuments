@@ -1,4 +1,5 @@
 import type { DocumentBridge } from '../platform/DocumentBridge';
+import { textKindOf } from './fileKinds';
 import { listWikiDocuments, wikiMentions, type WikiDocument } from './wikiLinks';
 
 const normalize = (text: string) => text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
@@ -16,7 +17,8 @@ export async function indexArticles(bridge: Pick<DocumentBridge, 'listFolder' | 
       let body = '';
       try { body = (await bridge.readWikiDocument!(root, file.path)).replace(/\r\n/g, '\n').replace(/^\uFEFF/, ''); }
       catch { partial = true; }
-      articles[index] = { ...file, heading: /^# +(.+?)\s*$/m.exec(body)?.[1] || file.title, body, searchable: normalize(body), links: body.includes('[[') ? wikiMentions(body).map(normalize) : [] };
+      const heading = textKindOf(file.path) === 'markdown' ? /^# +(.+?)\s*$/m.exec(body)?.[1] : undefined;
+      articles[index] = { ...file, heading: heading || file.title, body, searchable: normalize(body), links: wikiMentions(body, file.path).map(normalize) };
     }
   }));
   return { articles: articles.filter(Boolean), partial };

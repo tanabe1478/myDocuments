@@ -11,14 +11,14 @@ import {
   type RecoveryChoice,
 } from './document/controller';
 import { draftTitle } from './document/recovery';
-import { textKindOf } from './document/fileKinds';
+import { isOpenableFile, textKindOf } from './document/fileKinds';
 import { UNTITLED, documentTitle, isDirty } from './document/state';
 import { ExplorerController, type MoveConflictChoice, type MoveConflictInfo, type TrashTarget } from './explorer/controller';
 import type { EditorAdapter } from './editor/EditorAdapter';
 import { createCodeMirrorAdapter } from './editor/codemirror/CodeMirrorAdapter';
 import { documentImagePreview } from './editor/codemirror/documentImagePreview';
-import { wikiLinks } from './editor/codemirror/wikiLinks';
-import { indexWikiMentions, listWikiDocuments, relatedWikiDocuments, resolveWikiLink, wikiKey, wikiMentions, type WikiDocument } from './document/wikiLinks';
+import { plainWikiCompletion, wikiLinks } from './editor/codemirror/wikiLinks';
+import { documentsWithLink, indexWikiMentions, listWikiDocuments, relatedWikiDocuments, resolveWikiLink, wikiKey, wikiMentions, type WikiDocument } from './document/wikiLinks';
 import { checkName as checkWikiFilename, isSameOrInside as wikiInside, parentOf as wikiParent } from './explorer/names';
 import { imageMarkdown } from './document/documentImagePaths';
 import { createImageDropHooks } from './document/imageDropHooks';
@@ -109,7 +109,7 @@ export function App({
   const [trash, setTrash] = useState<PendingTrash | null>(null);
   const [moveConflict, setMoveConflict] = useState<PendingMoveConflict | null>(null);
   const [diffOpen, setDiffOpen] = useState(false);
-  const [wikiPanel, setWikiPanel] = useState<{ root: string; origin: string | null; title: string; files: WikiDocument[]; missing: string[] }>();
+  const [wikiPanel, setWikiPanel] = useState<{ root: string; origin: string | null; title: string; destinations?: WikiDocument[]; files: WikiDocument[]; missing: string[]; partial: boolean }>();
   const wikiRelated = useRef<() => void>(() => {});
   const wikiCreate = useRef<(target: string) => void>(() => {});
   const [notice, setNotice] = useState<ToastNotice | null>(null);
@@ -261,23 +261,32 @@ export function App({
       mentionCache = { root, at: Date.now(), result };
       return result;
     };
+    let wikiRequest = 0;
     const showWiki = async (target?: string) => {
+      const request = ++wikiRequest;
+      setWikiPanel(undefined);
       const root = explorer.getState().root;
-      if (!root) return;
-      const { path: origin, text } = controller.getState();
-      const { files } = await listWikiDocuments(bridge, root);
-      const mentions = await mentionsFor(root, files, true);
-      if (explorer.getState().root !== root || controller.getState().path !== origin) return;
-      const names = target ? [target] : wikiMentions(controller.getState().text ?? text);
-      const missing = [...new Map(names.filter((name) => resolveWikiLink(name, origin, files).length === 0).map((name) => [wikiKey(name), name])).values()];
-      setWikiPanel({ root, origin, title: target ?? '関連文書', files: relatedWikiDocuments(files, mentions, origin, names), missing });
+      if (!root) { notify({ kind: 'info', message: '内部リンクを使うにはフォルダを開いてください。' }); return; }
+      const origin = controller.getState().path;
+      const { files, complete } = await listWikiDocuments(bridge, root);
+      const mentions = new Map(await mentionsFor(root, files, true));
+      if (request !== wikiRequest || explorer.getState().root !== root || controller.getState().path !== origin) return;
+      const current = wikiMentions(controller.getState().text, origin);
+      if (origin) mentions.set(origin, current);
+      const names = target ? [target] : current;
+      const missing = complete ? [...new Map(names.filter((name) => resolveWikiLink(name, origin, files).length === 0).map((name) => [wikiKey(name), name])).values()] : [];
+      const topic = target ? documentsWithLink(files, mentions, origin, target) : undefined;
+      setTyping(false);
+      setWikiPanel({ root, origin, title: target ?? '関連文書', destinations: topic?.destinations,
+        files: topic?.linked ?? relatedWikiDocuments(files, mentions, origin, names), missing,
+        partial: !complete || files.some((file) => !mentions.has(file.path)) });
     };
     wikiRelated.current = () => void showWiki().catch((error) => notify({ kind: 'error', message: describeError(error) }));
     wikiCreate.current = (target) => void (async () => {
       const root = explorer.getState().root;
       if (!root) return;
       const origin = controller.getState().path;
-      const filename = /\.md$/i.test(target) ? target : `${target}.md`;
+      const filename = isOpenableFile(target) ? target : `${target}.${textKindOf(origin) === 'plain' ? 'txt' : 'md'}`;
       if (!checkWikiFilename(filename, []).ok) { notify({ kind: 'info', message: '新規作成にはファイル名だけを指定してください。' }); return; }
       const parent = origin ? wikiParent(origin) : null;
       const destination = parent && wikiInside(parent, root) ? parent : root;
@@ -293,33 +302,21 @@ export function App({
       if (!root) return [];
       const { files } = await getWikiFiles(root);
       return explorer.getState().root === root ? files : [];
-    }, (target) => void (async () => {
-      const root = explorer.getState().root;
-      if (!root) { notify({ kind: 'info', message: '内部リンクを使うにはフォルダを開いてください。' }); return; }
-      const origin = controller.getState().path;
-      const { files, complete } = await listWikiDocuments(bridge, root);
-      if (explorer.getState().root !== root || controller.getState().path !== origin) return;
-      const matches = resolveWikiLink(target, origin, files);
-      if (matches.length === 1) { await openFromExplorer(matches[0]!.path); return; }
-      if (matches.length > 1 || !complete) {
-        notify({ kind: 'info', message: matches.length > 1 ? '同名の文書があります。[[ から候補を選び、フォルダ付きのリンクにしてください。' : '検索できなかったフォルダがあるため、リンク先を確定できませんでした。' });
-        return;
-      }
-      await showWiki(target);
-    })().catch((error) => notify({ kind: 'error', message: describeError(error) })), async () => {
+    }, (target) => void showWiki(target).catch((error) => notify({ kind: 'error', message: describeError(error) })), async () => {
       const root = explorer.getState().root;
       if (!root) return [];
       const { files } = await getWikiFiles(root);
       const mentions = await mentionsFor(root, files);
       if (explorer.getState().root !== root) return [];
       const names = new Map<string, string>();
-      for (const [path, links] of [...mentions, [controller.getState().path, wikiMentions(controller.getState().text)] as const]) {
+      for (const [path, links] of [...mentions, [controller.getState().path, wikiMentions(controller.getState().text, controller.getState().path)] as const]) {
         for (const name of links) if (!resolveWikiLink(name, path, files).length) names.set(wikiKey(name), name);
       }
       return [...names.values()];
     }, () => controller.getState().path);
     const adapter = createCodeMirrorAdapter(plugins.editorExtensions, createHostServices({ bridge, notify, isMacPlatform }), perf,
-      [wiki, bridge.documentImages ? documentImagePreview(() => controller.getState().path, bridge.documentImages.preview) : []]);
+      [wiki, bridge.documentImages ? documentImagePreview(() => controller.getState().path, bridge.documentImages.preview) : []],
+      [wiki, plainWikiCompletion]);
     adapter.mount(host);
     adapter.focus();
     adapterRef.current = adapter;
@@ -353,6 +350,8 @@ export function App({
       // 利用者の入力。コントローラーに渡す前に知らせる（そのあとの sync は、同じ本文なので何もしない）。
       feed.typed(text);
       controller.handleEdit(text);
+      wikiRequest++;
+      setWikiPanel(undefined);
       setTyping(true);
     });
     feed.flush();
@@ -832,7 +831,7 @@ export function App({
         <main className="editor-host" ref={hostRef} />
         <footer className="bottombar" ref={bottombarRef} aria-label="下部バー" onFocus={reveal}>
           {/* 環境音のコントロールの置き場所（Phase 2）。いまは中身を作らない。 */}
-          {explorerState.root && textKind === 'markdown' && <div className="wiki-related-details">
+          {explorerState.root && <div className="wiki-related-details">
             <button type="button" className="chrome-button" aria-expanded={wikiPanel?.root === explorerState.root && wikiPanel?.origin === state.path} onClick={() => {
               if (wikiPanel?.root === explorerState.root && wikiPanel?.origin === state.path) setWikiPanel(undefined);
               else wikiRelated.current();
@@ -840,7 +839,14 @@ export function App({
             {wikiPanel?.root === explorerState.root && wikiPanel?.origin === state.path && <section className="wiki-related-panel" aria-label="関連文書">
               <button type="button" className="chrome-button" onClick={() => setWikiPanel(undefined)}>閉じる</button>
               <h3>{wikiPanel.title}</h3>
-              {wikiPanel.files.length ? <ul>{wikiPanel.files.map((file) => <li key={file.path}><button type="button" className="chrome-button" title={file.key} onClick={() => { setWikiPanel(undefined); void openFromExplorer(file.path); }}>{file.key}</button></li>)}</ul> : <p>関連文書が見つかりませんでした。</p>}
+              {wikiPanel.partial && <p>一部の文書を検索できませんでした。</p>}
+              {!!wikiPanel.destinations?.length && <><h4>リンク先</h4><ul>{wikiPanel.destinations.map((file) => <li key={file.path}>
+                <button type="button" className="chrome-button" onClick={() => { setWikiPanel(undefined); void openFromExplorer(file.path); }}>{file.key}</button>
+              </li>)}</ul></>}
+              {wikiPanel.destinations && <h4>このリンクを含む文書（{wikiPanel.files.length}件）</h4>}
+              {wikiPanel.files.length ? <ul>{wikiPanel.files.map((file) => <li key={file.path}>
+                {file.path === wikiPanel.origin ? <span aria-current="page">{file.key}（編集中）</span> : <button type="button" className="chrome-button" title={file.key} onClick={() => { setWikiPanel(undefined); void openFromExplorer(file.path); }}>{file.key}</button>}
+              </li>)}</ul> : <p>関連文書が見つかりませんでした。</p>}
               {!!wikiPanel.missing.length && <><h4>未作成リンク</h4><ul>{wikiPanel.missing.map((name) => <li key={name}><button type="button" className="chrome-button" onClick={() => wikiCreate.current(name)}>「{name}」を作成</button></li>)}</ul></>}
             </section>}
           </div>}

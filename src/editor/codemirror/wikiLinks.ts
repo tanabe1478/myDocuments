@@ -1,4 +1,4 @@
-import type { CompletionSource } from '@codemirror/autocomplete';
+import { autocompletion, type CompletionSource } from '@codemirror/autocomplete';
 import { syntaxTree } from '@codemirror/language';
 import { StateEffect } from '@codemirror/state';
 import { resolveWikiLink, wikiExcluded, wikiKey, wikiPattern } from '../../document/wikiLinks';
@@ -6,6 +6,9 @@ import { wikiCompletion } from '../../plugin-api/conventions';
 import { Decoration, EditorView, ViewPlugin } from '@codemirror/view';
 import type { WikiDocument } from '../../document/wikiLinks';
 import { wikiSelection } from './wikiSelection';
+
+// Markdown shares its completion UI with code fences; plain text has no language plugin.
+export const plainWikiCompletion = autocompletion({ override: [(ctx) => ctx.state.facet(wikiCompletion)[0]?.(ctx) ?? null], icons: false });
 
 const refresh = StateEffect.define<void>();
 export function wikiLinks(list: () => Promise<readonly WikiDocument[]>, open: (target: string) => void,
@@ -33,7 +36,7 @@ export function wikiLinks(list: () => Promise<readonly WikiDocument[]>, open: (t
       for (const match of view.state.sliceDoc(from, to).matchAll(wikiPattern)) {
         const start = from + match.index;
         const missing = files && resolveWikiLink(match[1]!, currentPath(), files).length === 0;
-        if (!wikiExcluded(view.state, start)) ranges.push(Decoration.mark({ class: missing ? 'cm-wiki-link cm-wiki-missing' : 'cm-wiki-link', attributes: { 'data-wiki-target': match[1]!.trim(), title: 'Ctrl / ⌘ + クリックで文書を開く' } }).range(start, start + match[0].length));
+        if (!wikiExcluded(view.state, start)) ranges.push(Decoration.mark({ class: missing ? 'cm-wiki-link cm-wiki-missing' : 'cm-wiki-link', attributes: { 'data-wiki-target': match[1]!.trim(), title: 'Ctrl / ⌘ + クリックでリンク先とこのリンクを含む文書を表示' } }).range(start, start + match[0].length));
       }
     }
     return Decoration.set(ranges, true);

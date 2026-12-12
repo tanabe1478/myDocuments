@@ -68,6 +68,7 @@ export class CodeMirrorAdapter implements EditorAdapter {
     /** 性能の計測（R16）。入力（keydown から本文の更新、次の描画、IME の変換）の区間を数える。省略か無効の間は、何もしない。 */
     private readonly perf: PluginPerf | null = null,
     private readonly markdownExtras: Extension = [],
+    private readonly plainExtras: Extension = [],
   ) {
     this.pluginSlots = pluginExtensions.map((registration) => ({
       registration,
@@ -312,7 +313,7 @@ export class CodeMirrorAdapter implements EditorAdapter {
   }
 
   private kindExtension(): Extension {
-    return [textKindExtension(this.textKind), this.textKind === 'markdown' ? this.markdownExtras : []];
+    return [textKindExtension(this.textKind), this.textKind === 'markdown' ? this.markdownExtras : this.plainExtras];
   }
 
   private pluginExtension(slot: PluginSlot): Extension {
@@ -372,6 +373,7 @@ export function createCodeMirrorAdapter(
   services: HostServices = DEFAULT_SERVICES,
   perf: PluginPerf | null = null,
   markdownExtras: Extension = [],
+  plainExtras: Extension = [],
 ): EditorAdapter {
-  return new CodeMirrorAdapter(pluginExtensions, services, perf, markdownExtras);
+  return new CodeMirrorAdapter(pluginExtensions, services, perf, markdownExtras, plainExtras);
 }
