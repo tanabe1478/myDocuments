@@ -125,11 +125,21 @@ export function createTauriBridge(): DocumentBridge {
     renameEntry: (path: string, newName: string) => call<string>('rename_entry', { path, newName }),
     trashEntry: (path: string) => call<void>('trash_entry', { path }),
     moveEntry: (path: string, destDir: string, conflict: MoveConflict) => call<string>('move_entry', { path, destDir, conflict }),
+    syncDocumentRepository: (path, expectedRemote) => call('sync_document_repository', { path, expectedRemote }),
     readWikiDocument: (root, path) => call('read_wiki_document', { root, path }),
     runHookScript: (source, payload) => call('run_hook_script', { source, payload }),
     documentImages: {
       onDrop: (cb) => listen<[number, number, number]>('document-images-dropped', ({ payload }) => cb(payload)),
       move: (id, destination, options) => call('move_dropped_images', { id, destination, options }),
+      savePng: async (file, destination, options) => {
+        const encoded = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result).split(',')[1]!);
+          reader.onerror = () => reject(reader.error);
+          reader.readAsDataURL(file);
+        });
+        return call<{ files: string[]; failed: number }>('save_pasted_png', { encoded, destination, options });
+      },
       preview: (path) => call('preview_document_image', { path }),
     },
     watchFolders: (paths) => call<void>('watch_folders', { paths: [...paths] }),

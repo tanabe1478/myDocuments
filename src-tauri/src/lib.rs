@@ -5,6 +5,7 @@ mod drafts;
 mod entries;
 mod document_images;
 mod hook_scripts;
+mod git_sync;
 mod error;
 mod external;
 mod folders;
@@ -411,10 +412,34 @@ async fn preview_document_image(path: String, folders: State<'_, OpenFolders>) -
 }
 
 #[tauri::command]
+async fn sync_document_repository(app: AppHandle, path: String, expected_remote: Option<String>) -> Result<String, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let folders = app.state::<OpenFolders>();
+        let root = std::fs::canonicalize(path)?;
+        if !folders.is_root(&root) {
+            return Err(CommandError::new(ErrorKind::NotAllowed, "開いているフォルダだけ同期できます。"));
+        }
+        let lock = app.state::<git_sync::SyncLock>();
+        let _guard = lock.0.try_lock().map_err(|_| CommandError::new(ErrorKind::NotAllowed, "別の同期処理が進行中です。"))?;
+        git_sync::sync(&root, expected_remote.as_deref())
+    }).await.map_err(|_| CommandError::new(ErrorKind::Io, "同期を完了できませんでした。"))?
+}
+
+#[tauri::command]
 async fn run_hook_script(source: String, payload: serde_json::Value) -> Result<serde_json::Value, CommandError> {
     tauri::async_runtime::spawn_blocking(move || hook_scripts::evaluate(&source, payload))
         .await
         .map_err(|_| CommandError::new(ErrorKind::Io, "hook runner failed"))?
+}
+
+#[tauri::command]
+async fn save_pasted_png(
+    encoded: String,
+    destination: String,
+    options: document_images::ImageDestination,
+    folders: State<'_, OpenFolders>,
+) -> Result<document_images::MoveImages, CommandError> {
+    document_images::save_png(&encoded, std::path::Path::new(&destination), &folders, options)
 }
 
 #[tauri::command]
@@ -464,9 +489,11 @@ macro_rules! app_commands {
             move_entry,
             watch_folders,
             move_dropped_images,
+            save_pasted_png,
             preview_document_image,
             read_wiki_document,
             run_hook_script,
+            sync_document_repository,
             open_external_url,
             close_app,
             load_preferences,
@@ -497,6 +524,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
         .manage(KnownPaths::default())
         .manage(OpenFolders::default())
+        .manage(git_sync::SyncLock::default())
         .manage(document_images::ImageDrops::default())
         .manage(DocumentWatcher::default())
         .manage(FolderWatcher::default())

@@ -9,7 +9,7 @@ export type ImageDropContext = Readonly<{
 export type ImageDropPlan = Readonly<{
   subfolder?: string;
   stem?: string;
-  numbering?: 'dash';
+  numbering?: 'dash' | 'dash2';
   insert: boolean;
 }>;
 
@@ -29,11 +29,14 @@ export function createImageDropHooks() {
       before = hook;
       return () => { if (before === hook) before = undefined; };
     },
-    async beforeImageDrop(context: ImageDropContext): Promise<ImageDropPlan | undefined> {
+    async beforeImageDrop(context: ImageDropContext, fallback?: ImageDropPlan): Promise<ImageDropPlan | undefined> {
       const hook = before;
+      if (!hook) return fallback;
       try {
-        const result = await hook?.(Object.freeze({ ...context }));
-        return before === hook ? result : undefined;
+        const result = await hook(Object.freeze({ ...context }));
+        // Paste supplies a default for documents outside a custom rule's scope.
+        // A policy change during the request still cancels the import.
+        return before === hook ? result ?? fallback : undefined;
       } catch { return undefined; }
     },
     onDidImportImages(listener: (event: ImageImportEvent) => void) {

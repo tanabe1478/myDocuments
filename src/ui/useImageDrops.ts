@@ -1,5 +1,6 @@
 import { useEffect, useRef, type RefObject } from 'react';
-import type { DocumentController, Notice } from '../document/controller';
+import type { Notice } from '../document/controller';
+import type { DocumentState } from '../document/state';
 import { imageMarkdown } from '../document/documentImagePaths';
 import { extensionOf, MARKDOWN_EXTENSIONS } from '../document/fileKinds';
 import type { createImageDropHooks, ImageDropContext } from '../document/imageDropHooks';
@@ -9,11 +10,16 @@ import type { ExplorerController } from '../explorer/controller';
 import { isSameOrInside, parentOf } from '../explorer/names';
 import type { DocumentBridge } from '../platform/DocumentBridge';
 
+interface ImageDropDocumentController {
+  getState(): DocumentState;
+  openPath(path: string): Promise<boolean>;
+}
+
 interface Inputs {
   images: DocumentBridge['documentImages'];
   editorHost: RefObject<HTMLDivElement | null>;
   adapter: RefObject<EditorAdapter | null>;
-  controller: DocumentController;
+  controller: ImageDropDocumentController;
   explorer: ExplorerController;
   hooks: ReturnType<typeof createImageDropHooks>;
   notify(notice: Notice): void;
@@ -32,16 +38,34 @@ export function useImageDrops({ images, editorHost, adapter, controller, explore
     if (!images) return;
     let disposed = false;
     const off = images.onDrop(([id, x, y]) => {
-      if (!disposed) void process(id, x / window.devicePixelRatio, y / window.devicePixelRatio);
+      if (!disposed) void process({ id, x: x / window.devicePixelRatio, y: y / window.devicePixelRatio });
     });
-    async function process(id: number, x: number, y: number) {
+    const host = editorHost.current;
+    function paste(event: ClipboardEvent) {
+      if (event.defaultPrevented || !(event.target instanceof Element) || !event.target.closest('.cm-content')) return;
+      const file = Array.from(event.clipboardData?.files ?? []).find((entry) => entry.type === 'image/png');
+      if (!file) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (file.size > 12 * 1024 * 1024 || busy.current) {
+        notify({ kind: 'error', message: busy.current ? '画像の取り込み中です。少し待って貼り付けてください。' : '貼り付けられる画像は12 MiBまでです。' });
+        return;
+      }
+      void process({ file });
+    }
+    host?.addEventListener('paste', paste, true);
+    async function process(source: { id: number; x: number; y: number } | { file: File }) {
       if (!images || busy.current) return;
-      const hit = document.elementFromPoint(x, y);
-      if (!hit) return;
       const root = explorer.getState().root;
-      if (!root) return;
       const initial = controller.getState();
       const active = markdown(initial.path) ? initial.path : null;
+      if ('file' in source && (!root || !active || !isSameOrInside(active, root))) {
+        notify({ kind: 'error', message: '画像を貼り付けるには、開いているフォルダ内にMarkdown文書を保存してください。' });
+        return;
+      }
+      if (!root) return;
+      const hit = 'file' in source ? host : document.elementFromPoint(source.x, source.y);
+      if (!hit) return;
       let target: ImageDropContext['target'];
       let documentPath = active;
       let destination: string | null;
@@ -60,7 +84,8 @@ export function useImageDrops({ images, editorHost, adapter, controller, explore
       } else if (active && editorHost.current?.contains(hit)) {
         target = 'editor';
         destination = documentDirectory(active);
-        position = adapter.current?.positionAtPoint?.(x, y) ?? null;
+        position = 'file' in source ? adapter.current?.getSelection().head ?? null
+          : adapter.current?.positionAtPoint?.(source.x, source.y) ?? null;
       } else return;
       if (!destination || !isSameOrInside(destination, root)) return;
       // Don't enable automatic events from arbitrary workspace files; the host selects the active policy.
@@ -72,9 +97,12 @@ export function useImageDrops({ images, editorHost, adapter, controller, explore
           documentFolder: documentParent ? basename(documentParent) : undefined,
           destinationName: basename(destination),
           destinationInDocumentFolder: documentParent !== null && (destination === documentParent || parentOf(destination) === documentParent),
-        });
+        }, 'file' in source ? { subfolder: 'images', stem: 'screenshot', insert: true } : undefined);
         if (disposed || explorer.getState().root !== root || (!plan && target !== 'folder')) return;
-        const { files, failed } = await images.move(id, destination, plan && { subfolder: plan.subfolder, stem: plan.stem, numbering: plan.numbering });
+        const options = plan && { subfolder: plan.subfolder, stem: plan.stem, numbering: plan.numbering };
+        const { files, failed } = 'file' in source
+          ? await images.savePng(source.file, destination, options ?? {})
+          : await images.move(source.id, destination, options);
         hooks.didImportImages({ target, filenames: files.map(basename), failed });
         if (disposed) return;
         if (explorer.getState().root === root && files.length) {
@@ -96,12 +124,16 @@ export function useImageDrops({ images, editorHost, adapter, controller, explore
             }
           }
         }
-        notify({ kind: failed ? 'error' : 'info', message: `画像を ${files.length} 件移動しました。${failed ? `${failed} 件は移動できませんでした。` : ''}${inserted ? '本文に画像リンクを挿入しました。' : files.length ? '画像リンクは右クリックからコピーできます。' : ''}` });
+        notify({ kind: failed ? 'error' : 'info', message: `画像を ${files.length} 件${'file' in source ? '保存' : '移動'}しました。${failed ? `${failed} 件は移動できませんでした。` : ''}${inserted ? '本文に画像リンクを挿入しました。' : files.length ? '画像リンクは右クリックからコピーできます。' : ''}` });
       } catch {
         if (!disposed) notify({ kind: 'error', message: '画像の取り込み処理を完了できませんでした。' });
       } finally { busy.current = false; }
     }
     void off.catch(() => undefined);
-    return () => { disposed = true; void off.then((unlisten) => unlisten(), () => undefined); };
+    return () => {
+      disposed = true;
+      host?.removeEventListener('paste', paste, true);
+      void off.then((unlisten) => unlisten(), () => undefined);
+    };
   }, [adapter, controller, editorHost, explorer, hooks, images, notify]);
 }

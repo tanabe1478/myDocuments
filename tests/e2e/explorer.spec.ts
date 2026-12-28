@@ -283,39 +283,42 @@ test.describe('開く (c)(d)', () => {
     expect(disabled).toEqual(['file.mdc', 'file.rtf']);
   });
 
-  test('未保存の変更があるときに別のファイルを開くと、確認が出る。キャンセルで元のまま', async ({ page }) => {
+  test('未保存の変更がある文書を残したまま、別のファイルを新しいタブで開ける', async ({ page }) => {
     await openFolder(page);
     await row(page, 'a.md').click({ force: true });
     await page.keyboard.type('追記');
     await expect(unsavedMark(page)).toBeVisible();
 
     await row(page, 'file2.md').click({ force: true });
-    const dialog = page.getByRole('alertdialog', { name: '未保存の変更があります' });
-    await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText('a.md');
-    await page.getByTestId('discard-cancel').click();
-    await expect(dialog).toHaveCount(0);
-    await expect(docTitle(page)).toHaveText('a.md');
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    await expect(page.getByRole('tab')).toHaveCount(2);
+    await expect(docTitle(page)).toHaveText('file2.md');
+    await expect(page.getByRole('tab', { name: /a\.md、未保存の変更あり/ })).toBeVisible();
+
+    await page.getByRole('tab', { name: /a\.md/ }).click();
     await expect(unsavedMark(page)).toBeVisible();
     expect(await editorText(page)).toContain('追記');
     await expect(item(page, 'a.md')).toHaveAttribute('aria-current', 'true');
   });
 
-  test('確認で「保存しない」を選ぶと開き、「保存」を選ぶと保存してから開く', async ({ page }) => {
+  test('未保存のタブを閉じるとき、「保存しない」と「保存」を選べる', async ({ page }) => {
     await openFolder(page);
     await row(page, 'a.md').click({ force: true });
     await page.keyboard.type('X');
     await row(page, 'file2.md').click({ force: true });
+    await page.getByRole('tab', { name: /a\.md/ }).click();
+    await page.getByRole('button', { name: 'a.md を閉じる' }).click();
     await page.getByTestId('discard-discard').click();
     await expect(docTitle(page)).toHaveText('file2.md');
     expect(await page.evaluate((p) => window.__mdeE2E!.readFile(p), at('a.md'))).toEqual(FILES[at('a.md')]);
 
+    await page.locator('.cm-content').click();
     await page.keyboard.type('Y');
-    await row(page, 'a.md').click({ force: true });
+    await page.getByRole('button', { name: 'file2.md を閉じる' }).click();
     await page.getByTestId('discard-save').click();
-    await expect(docTitle(page)).toHaveText('a.md');
+    await expect(docTitle(page)).toHaveText('無題');
     const saved = await page.evaluate((p) => window.__mdeE2E!.readFile(p), at('file2.md'));
-    expect(new TextDecoder().decode(Uint8Array.from(saved!))).toBe('Y二番');
+    expect(new TextDecoder().decode(Uint8Array.from(saved!))).toBe('二番Y');
   });
 
   test('いま開いているファイルをもう一度押しても、編集中の本文は消えず、確認も出ない', async ({ page }) => {

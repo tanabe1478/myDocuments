@@ -146,9 +146,7 @@ test.describe('改行コード・文字コード', () => {
     await launch(page, { files: { '/docs/sjis.md': [0x82, 0xa0] }, openPath: '/docs/sjis.md' });
     await page.locator('.cm-content').click();
     await page.keyboard.type('書きかけ');
-    // 未保存なので、確認ダイアログで「保存しない」を選ぶ。
     await page.keyboard.press('ControlOrMeta+o');
-    await page.getByTestId('discard-discard').click();
 
     await expect(toast(page)).toContainText('UTF-8');
     await expect(docTitle(page)).toHaveText('無題');
@@ -204,13 +202,14 @@ test.describe('未保存の確認', () => {
     expect(await fileBytes(page, '/docs/saved-from-dialog.md')).toEqual(utf8('残したい'));
   });
 
-  test('開く: 未保存なら確認し、保存しない を選ぶと開く', async ({ page }) => {
+  test('開く: 未保存の文書を残して、新しいタブで開く', async ({ page }) => {
     await launch(page, { files: { [DOC]: utf8('開いた内容') }, openPath: DOC });
     await page.locator('.cm-content').click();
     await page.keyboard.type('未保存');
     await page.keyboard.press('ControlOrMeta+o');
-    await expect(page.getByRole('alertdialog')).toBeVisible();
-    await page.getByTestId('discard-discard').click();
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    await expect(page.getByRole('tab')).toHaveCount(2);
+    await expect(page.getByRole('tab', { name: /無題、未保存の変更あり/ })).toBeVisible();
     await expect(docTitle(page)).toHaveText('crlf-bom.md');
     expect(await editorText(page)).toBe('開いた内容');
   });
@@ -263,15 +262,16 @@ test.describe('Undo / Redo (d)', () => {
     expect(await editorText(page)).toBe('');
   });
 
-  test('文書を開いた後、Undo で前の文書には戻らない', async ({ page }) => {
+  test('文書を新しいタブで開いた後、Undo で前のタブの本文には戻らない', async ({ page }) => {
     await launch(page, { files: { [DOC]: utf8('開いた文書') }, openPath: DOC });
     await page.locator('.cm-content').click();
     await page.keyboard.type('前の文書の入力');
     await page.keyboard.press('ControlOrMeta+o');
-    await page.getByTestId('discard-discard').click();
     expect(await editorText(page)).toBe('開いた文書');
     await page.keyboard.press('ControlOrMeta+z');
     expect(await editorText(page)).toBe('開いた文書');
+    await page.keyboard.press('Control+PageUp');
+    expect(await editorText(page)).toBe('前の文書の入力');
   });
 });
 

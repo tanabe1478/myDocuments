@@ -4,12 +4,12 @@ import { CanvasBackground } from './canvas/CanvasBackground';
 import { countCharacters } from './canvas/charCount';
 import { useBackgroundImage } from './canvas/useBackgroundImage';
 import {
-  DocumentController,
   describeError,
   type DiscardChoice,
   type Notice,
   type RecoveryChoice,
 } from './document/controller';
+import { TabbedDocumentController } from './document/tabs';
 import { draftTitle } from './document/recovery';
 import { isOpenableFile, textKindOf } from './document/fileKinds';
 import { UNTITLED, documentTitle, isDirty } from './document/state';
@@ -47,6 +47,7 @@ import { RecoveryDialog } from './ui/RecoveryDialog';
 import { SettingsDialog } from './ui/SettingsDialog';
 import { RIGHT_PANE_ID, RightPane } from './ui/RightPane';
 import { Sidebar, SIDEBAR_ID } from './ui/Sidebar';
+import { RepositorySync } from './ui/RepositorySync';
 import { ArticleSearch } from './ui/ArticleSearch';
 import { rightPaneMode, rightPaneReserve, sidebarMode, sidebarReserve } from './ui/sidebarLayout';
 import { isMacPlatform, matchShortcut, shouldRunPluginCommand } from './ui/shortcuts';
@@ -124,12 +125,8 @@ export function App({
 
   const controller = useMemo(
     () =>
-      new DocumentController({
+      new TabbedDocumentController({
         bridge,
-        io: {
-          getText: () => adapterRef.current?.getText() ?? '',
-          setText: (text) => adapterRef.current?.setText(text),
-        },
         confirmDiscard: (documentName) =>
           new Promise<DiscardChoice>((resolve) => setConfirm({ documentName, resolve })),
         confirmRecreate: (documentName) =>
@@ -141,6 +138,9 @@ export function App({
         log: (level, event, data) => logger.log(level, 'document', event, data),
         // 性能の計測（R16）。保存と草稿の書き込みの区間。ログがオフの間は、何もしない。
         perf,
+      }, {
+        getText: () => adapterRef.current?.getText() ?? '',
+        setText: (text) => adapterRef.current?.setText(text),
       }),
     [bridge],
   );
@@ -241,6 +241,11 @@ export function App({
   const diskTextForDiff = diffOpen ? controller.getDiskTextForDiff() : null;
   const dirty = isDirty(state);
   const title = documentTitle(state);
+  const documentTabs = controller.getTabs();
+  const activeTabId = controller.getActiveTabId();
+  useEffect(() => {
+    document.getElementById(activeTabId)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [activeTabId]);
 
   // 編集エンジンの取り付け。最初の描画が済んだら、ネイティブ側へ知らせる（窓を表示する）。
   useEffect(() => {
@@ -666,6 +671,17 @@ export function App({
         case 'saveAs':
           void runCommand(controller.saveAs);
           break;
+        case 'closeTab':
+          void controller.closeTab().then((closed) => { if (closed) adapterRef.current?.focus(); });
+          break;
+        case 'nextTab':
+          controller.activateRelative(1);
+          adapterRef.current?.focus();
+          break;
+        case 'previousTab':
+          controller.activateRelative(-1);
+          adapterRef.current?.focus();
+          break;
         case 'settings':
           toggleSettings();
           break;
@@ -776,14 +792,48 @@ export function App({
           >
             <SidebarIcon />
           </button>
-          <span className="doc-title" data-testid="doc-title">
-            {title}
-          </span>
-          {dirty && (
-            <span className="unsaved-mark" data-testid="unsaved-mark" role="img" aria-label="未保存の変更あり" title="未保存の変更あり">
-              ●
-            </span>
-          )}
+          <div className="document-tabs" role="tablist" aria-label="開いている文書">
+            {documentTabs.map((tab, index) => (
+              <button
+                key={tab.id}
+                id={tab.id}
+                type="button"
+                role="tab"
+                className="document-tab"
+                aria-selected={tab.id === activeTabId}
+                aria-label={`${tab.title}${tab.dirty ? '、未保存の変更あり' : ''}`}
+                tabIndex={tab.id === activeTabId ? 0 : -1}
+                title={tab.path ?? tab.title}
+                onClick={(event) => { controller.activate(tab.id); if (event.detail > 0) adapterRef.current?.focus(); }}
+                onAuxClick={(event) => { if (event.button === 1) void controller.closeTab(tab.id); }}
+                onKeyDown={(event) => {
+                  const last = documentTabs.length - 1;
+                  const next = event.key === 'ArrowRight' ? (index + 1) % documentTabs.length
+                    : event.key === 'ArrowLeft' ? (index - 1 + documentTabs.length) % documentTabs.length
+                    : event.key === 'Home' ? 0 : event.key === 'End' ? last : -1;
+                  if (next < 0) return;
+                  event.preventDefault();
+                  const target = documentTabs[next];
+                  if (target) {
+                    controller.activate(target.id);
+                    requestAnimationFrame(() => document.getElementById(target.id)?.focus());
+                  }
+                }}
+              >
+                <span className="document-tab-label" data-testid={tab.id === activeTabId ? 'doc-title' : undefined}>{tab.title}</span>
+                {tab.dirty && <span className="unsaved-mark" data-testid={tab.id === activeTabId ? 'unsaved-mark' : undefined} aria-hidden="true">●</span>}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="chrome-button icon-button tab-close-button"
+            aria-label={`${title} を閉じる`}
+            title={`タブを閉じる（${isMacPlatform() ? '⌘W' : 'Ctrl+W'}）`}
+            onClick={() => void controller.closeTab().then((closed) => { if (closed) adapterRef.current?.focus(); })}
+          >
+            <CloseIcon />
+          </button>
           <span className="topbar-spacer" />
           {bridge.readWikiDocument && (
             <button type="button" className="chrome-button" title={`記事を検索（${isMacPlatform() ? '⌘' : 'Ctrl'}+Shift+O）`} onClick={openArticleSearch}>
@@ -828,9 +878,26 @@ export function App({
           }}
           onRecreate={() => void runCommand(controller.save)}
         />
-        <main className="editor-host" ref={hostRef} />
+        <div className="editor-panel" role="tabpanel" aria-labelledby={activeTabId}>
+          <main className="editor-host" ref={hostRef} />
+        </div>
         <footer className="bottombar" ref={bottombarRef} aria-label="下部バー" onFocus={reveal}>
           {/* 環境音のコントロールの置き場所（Phase 2）。いまは中身を作らない。 */}
+          {bridge.syncDocumentRepository && explorerState.root && <RepositorySync
+            key={explorerState.root}
+            root={explorerState.root}
+            unsaved={controller.hasUnsavedChanges()}
+            run={async (remote) => {
+              const path = explorerState.root!;
+              if (controller.hasUnsavedChanges() || explorer.getState().root !== path) throw new Error('開いている文書をすべて保存し、同期するフォルダを開き直してください。');
+              const result = await bridge.syncDocumentRepository!(path, remote);
+              if (remote && explorer.getState().root === path && result === 'GitHubから変更を取り込みました。') {
+                void explorer.refresh();
+                void controller.checkExternal();
+              }
+              return result;
+            }}
+          />}
           {explorerState.root && <div className="wiki-related-details">
             <button type="button" className="chrome-button" aria-expanded={wikiPanel?.root === explorerState.root && wikiPanel?.origin === state.path} onClick={() => {
               if (wikiPanel?.root === explorerState.root && wikiPanel?.origin === state.path) setWikiPanel(undefined);
@@ -922,6 +989,14 @@ function RightPaneIcon() {
     <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth="1.4">
       <rect x="1.7" y="2.7" width="12.6" height="10.6" rx="1.8" />
       <line x1="10" y1="2.7" x2="10" y2="13.3" />
+    </svg>
+  );
+}
+
+function CloseIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+      <path d="M3 3l8 8M11 3l-8 8" />
     </svg>
   );
 }

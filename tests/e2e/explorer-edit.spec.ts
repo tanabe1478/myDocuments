@@ -242,18 +242,16 @@ test.describe('作成 (a)', () => {
     await expect(docTitle(page)).toHaveText('blurred.md');
   });
 
-  test('未保存の変更がある文書を開いているとき、作ったファイルを開く前に確認が出る（キャンセルで元のまま）', async ({ page }) => {
+  test('未保存の文書を残したまま、作ったファイルを新しいタブで開く', async ({ page }) => {
     await openFolder(page);
     await row(page, 'a.md').click();
     await page.locator('.cm-content').click();
     await page.keyboard.type('編集');
     await page.getByTestId('new-file').click();
     await typeName(page, 'second');
-    await expect(page.getByRole('alertdialog')).toBeVisible();
-    await page.getByTestId('discard-cancel').click();
-    await expect(docTitle(page)).toHaveText('a.md');
-    await expect(unsavedMark(page)).toBeVisible();
-    // ファイルは作られている。
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    await expect(docTitle(page)).toHaveText('second.md');
+    await expect(page.getByRole('tab', { name: /a\.md、未保存の変更あり/ })).toBeVisible();
     expect(await exists(page, at('second.md'))).toBe(true);
     await expect(item(page, 'second.md')).toBeVisible();
   });

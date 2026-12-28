@@ -415,6 +415,10 @@ test.describe('自動非表示 (4)', () => {
     await page.keyboard.press('F6');
     await expect(page.getByTestId('sidebar-toggle')).toBeFocused();
     await page.keyboard.press('Tab');
+    await expect(page.getByRole('tab', { selected: true })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: '無題 を閉じる' })).toBeFocused();
+    await page.keyboard.press('Tab');
     await expect(page.getByRole('button', { name: '記事を検索' })).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(page.getByTestId('settings-button')).toBeFocused();

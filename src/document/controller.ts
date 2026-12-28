@@ -69,9 +69,12 @@ export interface ControllerDeps {
   newDraftId?: () => string;
   /** 草稿の自動保存のタイマー（テストで差し替える）。 */
   draftTimers?: Pick<DraftKeeperDeps, 'delayMs' | 'now' | 'setTimer' | 'clearTimer'>;
+  /** タブ管理から作る非選択文書では false。既定は true。 */
+  active?: boolean;
 }
 
 export type SaveResult = 'written' | 'unchanged' | 'noop' | 'cancelled' | 'conflict' | 'failed';
+export type CloseConfirmation = 'confirmed' | 'cancelled' | 'busy';
 
 export function describeError(e: unknown): string {
   if (e instanceof BridgeError) {
@@ -116,12 +119,15 @@ export class DocumentController {
   private closing = false;
   private started = false;
   private watchFailed = false;
+  /** 外部変更の監視と「前回の文書」の記録を担う、選択中の文書か。 */
+  private active: boolean;
   /** 読めなかった外部の版の revision（同じ版で通知を繰り返さない）。 */
   private unreadableRevision: string | null = null;
   private readonly keeper: DraftKeeper;
   private readonly newId: () => string;
 
   constructor(private readonly deps: ControllerDeps) {
+    this.active = deps.active ?? true;
     this.newId = deps.newDraftId ?? (() => crypto.randomUUID());
     this.state = newDocumentState(this.newId());
     this.keeper = new DraftKeeper({
@@ -175,8 +181,16 @@ export class DocumentController {
     this.emit();
   }
 
+  /** タブの選択状態を切り替える。選択された文書だけを監視し、前回の文書として記録する。 */
+  setActive = (active: boolean): void => {
+    if (this.active === active) return;
+    this.active = active;
+    if (active) this.followPath(this.state.path);
+  };
+
   /** 開いている文書のパスが変わったら、監視を付け替え、前回の文書として覚える。 */
   private followPath(path: string | null): void {
+    if (!this.active) return;
     this.watch(path);
     // 無題の文書に切り替えたら、前回の文書の記録を消す（消さないと、次回の起動で前の文書が開き直される）。
     void this.deps.bridge.saveSession({ lastPath: path }).catch(() => {});
@@ -648,6 +662,28 @@ export class DocumentController {
 
   // ---- 終了 ----
 
+  /** タブを閉じる前の確認。続行できるときだけ true。保存しない場合は草稿も消す。 */
+  confirmClose = (): Promise<boolean> => this.exclusive(() => this.confirmCloseInner(), false);
+
+  /** 複数タブの終了処理用。ほかの処理中か、利用者がキャンセルしたかを区別する。 */
+  confirmCloseStatus = async (): Promise<CloseConfirmation> => {
+    if (this.busy) return 'busy';
+    return (await this.exclusive(() => this.confirmCloseInner(), false)) ? 'confirmed' : 'cancelled';
+  };
+
+  private async confirmCloseInner(): Promise<boolean> {
+    this.syncText();
+    if (!isDirty(this.state)) return true;
+    const choice = await this.deps.confirmDiscard(documentTitle(this.state));
+    if (choice === 'cancel') return false;
+    if (choice === 'save') {
+      const result = await this.saveInner();
+      return result === 'written' || result === 'unchanged';
+    }
+    await this.keeper.discard(this.state.draftId);
+    return true;
+  }
+
   /**
    * 窓を閉じる・終了する操作があったとき。未保存の変更がなければそのまま終了する。
    * あれば 保存 / 保存しない / キャンセル を確認する。保存しない場合は、その文書の草稿も消す。
@@ -661,17 +697,7 @@ export class DocumentController {
     return this.exclusive(async () => {
       this.closing = true;
       try {
-        this.syncText();
-        if (isDirty(this.state)) {
-          const choice = await this.deps.confirmDiscard(documentTitle(this.state));
-          if (choice === 'cancel') return;
-          if (choice === 'save') {
-            const result = await this.saveInner();
-            if (result !== 'written' && result !== 'unchanged') return;
-          } else {
-            await this.keeper.discard(this.state.draftId);
-          }
-        }
+        if (!(await this.confirmCloseInner())) return;
         try {
           await this.deps.bridge.closeApp();
         } catch (e) {

@@ -157,10 +157,19 @@ body {
   box-shadow: none;
 }
 
-.editor-host {
+.editor-panel {
   position: relative;
   z-index: 2;
+  display: flex;
   flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.editor-host {
+  position: relative;
+  flex: 1;
+  min-width: 0;
   min-height: 0;
 }
 
@@ -210,10 +219,21 @@ body {
 .article-search-result span { display: block; }
 .article-search-result:focus-visible { outline: 2px solid var(--md-color-link); outline-offset: -2px; }
 
+.repository-sync {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-inline-size: 0;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.repository-sync-details,
 .wiki-related-details {
   position: relative;
 }
 
+.repository-sync-panel,
 .wiki-related-panel {
   position: absolute;
   inset-inline-start: 0;
@@ -245,8 +265,17 @@ body {
 .wiki-related-panel { max-block-size: min(55vh, 22rem); overflow: auto; }
 .wiki-related-panel ul { margin-block: 0 8px; padding-inline-start: 18px; }
 .wiki-related-panel li button { max-inline-size: 100%; overflow-wrap: anywhere; text-align: start; }
+.repository-sync-panel p,
 .wiki-related-panel p { margin: 0 0 8px; }
+.repository-sync-panel button,
 .wiki-related-panel button { margin: 0 4px 4px 0; }
+.repository-sync-announcement {
+  position: absolute;
+  clip-path: inset(50%);
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+}
 
 .topbar > *,
 .bottombar > * {
@@ -256,6 +285,79 @@ body {
 .topbar-spacer,
 .bottombar-slot {
   flex: 1;
+}
+
+.document-tabs {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: min(62vw, 720px);
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: none;
+  scroll-snap-type: inline proximity;
+}
+
+.document-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.document-tab {
+  position: relative;
+  display: inline-flex;
+  flex: 0 1 180px;
+  align-items: center;
+  gap: 7px;
+  min-width: 72px;
+  min-height: 28px;
+  max-width: 220px;
+  padding: 3px 11px;
+  border: 0;
+  border-radius: 7px 7px 2px 2px;
+  background: color-mix(in srgb, var(--md-color-panel) 72%, transparent);
+  color: var(--md-color-chrome-text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  scroll-snap-align: start;
+}
+
+.document-tab + .document-tab {
+  margin-inline-start: 2px;
+}
+
+.document-tab[aria-selected='true'] {
+  flex-basis: max-content;
+  min-width: max-content;
+  color: var(--md-color-text);
+  background: color-mix(in srgb, var(--md-color-panel) 94%, transparent);
+}
+
+.document-tab[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  inset: auto 7px 0;
+  border-block-end: 2px solid var(--md-color-accent);
+}
+
+.document-tab-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.document-tab:focus-visible {
+  z-index: 1;
+  outline: 2px solid var(--md-color-link);
+  outline-offset: 2px;
+}
+
+.tab-close-button {
+  flex: none;
+  min-width: 28px;
+  min-height: 28px;
+  padding-inline: 6px;
 }
 
 .doc-title,

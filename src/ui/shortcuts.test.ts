@@ -23,6 +23,13 @@ describe('matchShortcut', () => {
     expect(matchShortcut(key('s', { ctrlKey: true }), true)).toBeNull();
   });
 
+  it('closes and cycles document tabs', () => {
+    expect(matchShortcut(key('w', { metaKey: true }), true)).toBe('closeTab');
+    expect(matchShortcut(key('w', { ctrlKey: true }), false)).toBe('closeTab');
+    expect(matchShortcut({ ...key('PageDown', { ctrlKey: true }), code: 'PageDown' }, false)).toBe('nextTab');
+    expect(matchShortcut({ ...key('PageUp', { ctrlKey: true }), code: 'PageUp' }, true)).toBe('previousTab');
+  });
+
   it('other platforms use Ctrl and ignore Meta', () => {
     expect(matchShortcut(key('s', { ctrlKey: true }), false)).toBe('save');
     expect(matchShortcut(key('S', { ctrlKey: true, shiftKey: true }), false)).toBe('saveAs');

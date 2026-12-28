@@ -6,6 +6,9 @@ export type ShortcutAction =
   | 'articleSearch'
   | 'save'
   | 'saveAs'
+  | 'closeTab'
+  | 'nextTab'
+  | 'previousTab'
   | 'settings'
   | 'sidebar'
   | 'rightPane'
@@ -32,7 +35,8 @@ export function isMacPlatform(): boolean {
 
 /**
  * macOS は Cmd、それ以外は Ctrl（以下 Mod）。
- * 新規 Mod+N、開く Mod+O、記事検索 Mod+Shift+O、保存 Mod+S、別名保存 Mod+Shift+S、設定画面 Mod+,、サイドバー Mod+B。
+ * 新規 Mod+N、開く Mod+O、記事検索 Mod+Shift+O、保存 Mod+S、別名保存 Mod+Shift+S、タブを閉じる Mod+W、設定画面 Mod+,、サイドバー Mod+B。
+ * タブの移動は Ctrl+PageDown / Ctrl+PageUp（macOS も Ctrl。ブラウザ版では環境によりブラウザが先に扱うことがある）。
  * 部品（src/plugin-api/）が登録したコマンドのショートカットは、ここでは扱わない（部品の一覧が持つ。ここの固定のショートカットが先に判定される）。
  * 右ペイン（部品のパネル。ADR-005 の R13）は macOS が Option+Cmd+B、Windows / Linux が Ctrl+Alt+B（Shift なし）。
  * macOS の Option つきは e.key が別の文字になるので、物理キー（e.code の KeyB）で判定する。Windows / Linux は、AltGr による入力には合わない。
@@ -44,6 +48,10 @@ export function matchShortcut(e: KeyLike, mac: boolean): ShortcutAction | null {
   if (e.isComposing || e.keyCode === 229) return null;
   // 論理キーを優先し、ASCII の英字でない配列（日本語入力オンなど）のときは物理キーで判定する。
   const letter = /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() : /^Key([A-Z])$/.exec(e.code)?.[1]?.toLowerCase();
+
+  if (e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'PageDown' || e.key === 'PageUp')) {
+    return e.key === 'PageDown' ? 'nextTab' : 'previousTab';
+  }
 
   if (mac) {
     if (e.metaKey && e.ctrlKey && !e.altKey && !e.shiftKey && letter === 'f') return 'fullscreen';
@@ -65,6 +73,8 @@ export function matchShortcut(e: KeyLike, mac: boolean): ShortcutAction | null {
       return e.shiftKey ? 'articleSearch' : 'open';
     case 's':
       return e.shiftKey ? 'saveAs' : 'save';
+    case 'w':
+      return e.shiftKey ? null : 'closeTab';
     case 'b':
       return e.shiftKey ? null : 'sidebar';
     default:

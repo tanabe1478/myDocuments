@@ -32,6 +32,6 @@ export function readImageDropPlan(value: unknown): ImageDropPlan | undefined {
     return candidate;
   };
   if (insert !== undefined && typeof insert !== 'boolean') throw new Error('Invalid insert flag');
-  if (numbering !== undefined && (numbering !== 'dash' || stem === undefined)) throw new Error('Invalid numbering');
+  if (numbering !== undefined && ((numbering !== 'dash' && numbering !== 'dash2') || stem === undefined)) throw new Error('Invalid numbering');
   return { subfolder: name(subfolder), stem: name(stem), numbering, insert: insert === true };
 }

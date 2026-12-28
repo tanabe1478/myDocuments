@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sync-document-repository"
+description = "Enables the sync_document_repository command without any pre-configured scope."
+commands.allow = ["sync_document_repository"]
+
+[[permission]]
+identifier = "deny-sync-document-repository"
+description = "Denies the sync_document_repository command without any pre-configured scope."
+commands.deny = ["sync_document_repository"]
